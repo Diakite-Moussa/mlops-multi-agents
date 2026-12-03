@@ -1,0 +1,10 @@
+dataset:
+  name: california-housing
+  file: california-housing.csv
+  target: MedHouseVal
+  task: regression
+  id_columns: []
+  sensitive_features: []
+  metric_primary: rmse
+  gate_overrides: {}
+  
