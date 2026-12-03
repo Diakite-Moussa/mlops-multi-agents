@@ -1,0 +1,9 @@
+dataset:
+  name: clients
+  file: clients.csv
+  target: churn
+  task: classification          # ou regression
+  id_columns: [client_id]
+  sensitive_features: [gender]  # optionnel
+  metric_primary: f1
+  gate_overrides: {}            # optionnel
