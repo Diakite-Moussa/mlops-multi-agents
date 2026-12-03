@@ -1,84 +1,134 @@
 # MLOps Multi-Agents
 
-Pipeline MLOps autonome orchestré par **LangGraph**, intégrant le stockage d'artefacts sous **MinIO** (compatible S3) et le suivi des expérimentations avec **MLflow**, appliqué au jeu de données *Adult Census Income*.
+Moteur MLOps **générique** : on dépose un dataset tabulaire (CSV) avec son contrat YAML dans MinIO, et quatre agents spécialisés, orchestrés par LangGraph, produisent, testent et déploient un modèle après approbation humaine. Le moteur (`engine/`) ne change jamais d'un dataset à l'autre.
 
----
+Projet 4, Cloud & IA, Université Mundiapolis.
 
-## 🏛️ Architecture
+## Architecture
 
-Le pipeline repose sur un graphe d'état (`orchestrator/state.py` et `orchestrator/graph.py`) exécutant séquentiellement des agents spécialisés avec arrêt immédiat en cas d'erreur (*fail-fast*) :
-
-1. **Data Agent** (`agents/data/`) : Télécharge les données brutes, valide la qualité, nettoie et versionne le dataset dans MinIO (`s3://datasets/adult/v<N>_<hash8>.csv`).
-2. **Training Agent** (`agents/training/`) : Vérifie l'empreinte SHA256 du dataset, entraîne une régression logistique scikit-learn, sauvegarde le modèle sur MinIO (`s3://models/adult_logreg/v<N>/model.pkl`) et journalise métriques et paramètres dans MLflow.
-3. **QA Agent** (`agents/qa/`) : Valide les métriques de non-régression et le fairness gap.
-4. **Release Agent** (`agents/release/`) : Gère le déploiement en production.
-
-Chaque exécution est journalisée de manière structurée dans `logs/runs/<run_id>.jsonl` via le décorateur `@traced`.
-
----
-
-## 🚀 Démarrage rapide
-
-### 1. Prérequis et installation
-
-```bash
-# Créer et activer l'environnement virtuel
-python -m venv .venv
-# Linux / macOS :
-source .venv/bin/activate
-# Windows :
-.venv\Scripts\activate
-
-# Installer les dépendances
-pip install -r requirements.txt
-
-# Configurer les variables d'environnement
-cp .env.example .env
+```
+MinIO (raw) -> Data -> Training -> QA -> Quality Gate -> [Approbation humaine] -> Release -> Kubernetes
+                 |         |        |
+                 +---------+--------+--> MinIO (datasets, modèles, rapports) + MLflow
 ```
 
-### 2. Démarrage de l'infrastructure locale
+| Agent | Rôle | Droits |
+|---|---|---|
+| **Data** | Qualité, nettoyage journalisé, hash SHA-256, versionnement | Lit `raw/`, écrit `datasets/` |
+| **Training** | Pipeline scikit-learn dynamique, seeds fixées, suivi MLflow | Lit `datasets/`, écrit les modèles candidats |
+| **QA** | Non-régression, robustesse, dérive, équité | Lecture seule |
+| **Release** | Build, déploiement progressif, rollback | Seul à détenir le kubeconfig, après approbation |
 
-Lancez MinIO et MLflow avec Docker Compose :
+Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclaratif (seuils définis dans le contrat).
+
+## État d'avancement
+
+| Sprint | Contenu | État |
+|---|---|---|
+| S0 | Socle : dépôt, infra, contrat YAML, stockage MinIO, datasets de test | Terminé |
+| S1 | Agent Data | À faire |
+| S2 | Agent Training | À faire |
+| S3 | Agent QA | À faire |
+| S4 | Quality Gate + orchestration LangGraph | À faire |
+| S5 | Registre + Release + Kubernetes | À faire |
+| S6 | CI/CD (GitHub Actions) | À faire |
+| S7 | IHM de suivi et d'approbation | À faire |
+| S8 | Comparaison agentique vs classique | À faire |
+| S9 | Durcissement, dataset « surprise », démo | À faire |
+| S10 | Rapport et soutenance | À faire |
+
+## Contrat de dataset
+
+Chaque dataset est décrit par un contrat validé par Pydantic (`engine/contract.py`) :
+
+```yaml
+dataset:
+  name: clients
+  file: clients.csv
+  target: churn
+  task: classification          # ou regression
+  id_columns: [client_id]
+  sensitive_features: [gender]  # optionnel
+  metric_primary: f1
+  gate_overrides: {}            # optionnel
+```
+
+Le contrat refuse les champs inconnus, vérifie que la métrique correspond à la tâche (classification : `accuracy`, `f1`, `precision`, `recall`, `roc_auc` ; régression : `rmse`, `mae`, `r2`) et contrôle les surcharges du gate.
+
+Contrats fournis dans `contracts/` : `adult`, `titanic`, `california-housing`, plus `example`.
+
+## Organisation MinIO
+
+```
+raw/<nom>/                  dataset brut + contract.yaml
+datasets/<nom>/<hash>/      clean.csv, quality_report.json
+models/<nom>/<version>/     model.pkl, metadata.json
+reports/<nom>/<run_id>/     qa_report.json, release_report.json
+mlflow/                     artefacts MLflow
+```
+
+## Démarrage rapide
+
+### 1. Installation
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate      # Windows (Git Bash) ; Linux/macOS : source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env               # puis changer les mots de passe
+```
+
+### 2. Infrastructure locale (MinIO, MLflow, PostgreSQL)
 
 ```bash
 docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 ```
 
-- **MinIO Console** : [http://localhost:9001](http://localhost:9001) (identifiants par défaut : `minioadmin` / `change-me-12345`)
-- **MLflow Tracking Server** : [http://localhost:5000](http://localhost:5000)
+- MinIO console : http://localhost:9001
+- MLflow : http://localhost:5000
 
-### 3. Initialisation des buckets et du dataset
-
-```bash
-# Création des buckets MinIO (datasets, models, mlflow)
-python -m scripts.create_buckets
-
-# Ingestion du jeu de données brut depuis OpenML vers MinIO
-python -m scripts.upload_raw_dataset
-```
-
----
-
-## 🧪 Tests et Exécution
-
-### Exécuter les tests unitaires
-
-Les tests unitaires utilisent des mocks pour s'exécuter sans dépendre de l'infrastructure externe :
+### 3. Buckets et datasets de test
 
 ```bash
-pytest -v
+python -m scripts.init_storage          # crée les buckets (idempotent)
+python -m scripts.prepare_datasets      # dépose adult, titanic, california-housing dans raw/
 ```
 
-### Lancer la baseline
+Les datasets sont téléchargés via scikit-learn (OpenML), sans compte ni clé API.
 
-Exécute le pipeline en mode séquentiel direct :
+### 4. Valider un contrat
 
 ```bash
-python -m baseline.run
+python -m scripts.validate_contract contracts/example.yaml
 ```
 
-### Lancer le pipeline multi-agents orchestré
+## Tests
 
 ```bash
-python -m orchestrator.graph
+pytest -q                          # tous les tests (le test d'intégration se saute si MinIO est éteint)
+pytest -m "not integration"        # sans infrastructure
 ```
+
+## Structure du dépôt
+
+```
+engine/        moteur générique (contrat, stockage, agents, gate, orchestrateur)
+contracts/     contrats YAML des datasets
+scripts/       outils en ligne de commande
+tests/         tests unitaires et d'intégration
+infra/         docker-compose, Dockerfiles (MinIO, MLflow)
+docs/          protocole de comparaison (metrics.md)
+k8s/ serving/ ui/ experiments/   prévus pour S5 à S8
+.github/       workflows CI/CD (S6)
+```
+
+## Sécurité (prévu)
+
+- Un compte MinIO par agent, avec politiques minimales.
+- Un seul kubeconfig, côté Release, avec RBAC limité à un namespace.
+- Release refuse de démarrer sans `approval=true` dans l'état.
+- Secrets séparés dans GitHub Actions.
+
+## Documentation
+
+- [Protocole de comparaison agentique vs classique](docs/metrics.md)

@@ -1,0 +1,9 @@
+dataset:
+  name: titanic
+  file: titanic.csv
+  target: survived
+  task: classification
+  id_columns: [name, ticket]
+  sensitive_features: [sex]
+  metric_primary: f1
+  gate_overrides: {}

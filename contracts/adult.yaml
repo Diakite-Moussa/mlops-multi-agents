@@ -1,0 +1,9 @@
+dataset:
+  name: adult
+  file: adult.csv
+  target: income
+  task: classification
+  id_columns: []
+  sensitive_features: [sex]
+  metric_primary: f1
+  gate_overrides: {}

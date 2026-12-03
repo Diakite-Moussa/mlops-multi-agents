@@ -2,6 +2,7 @@ services:
   minio:
     build: ./minio
     command: server /data --console-address ":9001"
+    restart: unless-stopped
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -11,10 +12,29 @@ services:
     volumes:
       - minio_data:/data
 
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   mlflow:
     build: ./mlflow
+    restart: unless-stopped
     depends_on:
-      - minio
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
     ports:
       - "5000:5000"
     environment:
@@ -23,11 +43,9 @@ services:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     command: >
       mlflow server --host 0.0.0.0 --port 5000
-      --backend-store-uri sqlite:////mlflow-db/mlflow.db
+      --backend-store-uri postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       --default-artifact-root s3://mlflow/
-    volumes:
-      - mlflow_data:/mlflow-db
 
 volumes:
   minio_data:
-  mlflow_data:
+  postgres_data:
