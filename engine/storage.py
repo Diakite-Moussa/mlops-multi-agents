@@ -35,6 +35,19 @@ def get_client(user: str | None = None, password: str | None = None) -> Minio:
                  access_key=user, secret_key=password, secure=False)
 
 
+def get_agent_client(agent: str) -> Minio:
+    """Client MinIO avec le compte DÉDIÉ d'un agent (AGENT_<NOM>_USER / AGENT_<NOM>_PASSWORD).
+
+    Pas de repli sur le compte root : si le compte manque, on échoue plutôt que de donner
+    silencieusement tous les droits à l'agent."""
+    prefix = f"AGENT_{agent.upper()}_"
+    user, password = os.getenv(prefix + "USER"), os.getenv(prefix + "PASSWORD")
+    if not user or not password:
+        raise RuntimeError(f"{prefix}USER / {prefix}PASSWORD absents du .env : "
+                           "lance scripts/setup_agent_accounts.sh après les avoir ajoutés")
+    return get_client(user, password)
+
+
 # --- utilitaires purs ---------------------------------------------------------
 
 def sha256_bytes(data: bytes) -> str:
