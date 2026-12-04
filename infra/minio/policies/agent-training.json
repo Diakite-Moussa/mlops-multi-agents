@@ -1,0 +1,39 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListerLesBucketsAutorises",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::raw",
+        "arn:aws:s3:::datasets",
+        "arn:aws:s3:::models"
+      ]
+    },
+    {
+      "Sid": "LireContratsEtDatasets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::raw/*/contract.yaml",
+        "arn:aws:s3:::datasets/*"
+      ]
+    },
+    {
+      "Sid": "EcrireSeulementLesCandidats",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::models/*/candidates/*"
+      ]
+    }
+  ]
+}

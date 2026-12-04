@@ -58,3 +58,47 @@ def test_agent_data_has_least_privilege():
                 root.remove_object(bucket, key)
             except Exception:
                 pass
+
+
+@pytest.mark.integration
+def test_agent_training_has_least_privilege():
+    try:
+        agent = storage.get_agent_client("training")
+        list(agent.list_objects("datasets", prefix="_probe/"))
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    except S3Error as e:
+        if e.code == "InvalidAccessKeyId":
+            pytest.skip("compte agent-training non créé : bash scripts/setup_agent_accounts.sh")
+        raise
+    except Exception as e:
+        pytest.skip(f"MinIO indisponible : {type(e).__name__}")
+
+    root = storage.get_client()
+    storage.ensure_buckets(client=root)
+    u = uuid.uuid4().hex
+    created = [("raw", f"_selftest/{u}/contract.yaml"), ("raw", f"_selftest/{u}/secret.csv"),
+               ("models", f"_selftest/candidates/{u}.txt"),
+               ("models", f"_selftest/production/{u}.txt"), ("datasets", f"_selftest/{u}.txt")]
+    try:
+        storage.upload_bytes("raw", created[0][1], b"contrat", client=root)
+        storage.upload_bytes("raw", created[1][1], b"a,b", client=root)
+
+        # autorisé : lire un contrat, écrire un candidat
+        assert storage.download_bytes("raw", created[0][1], client=agent) == b"contrat"
+        storage.upload_bytes("models", created[2][1], b"ok", client=agent)
+
+        # interdit : lire un CSV brut, écrire hors candidates/, écrire un dataset
+        with pytest.raises(S3Error) as e:
+            storage.download_bytes("raw", created[1][1], client=agent)
+        assert e.value.code == "AccessDenied"
+        for bucket, key in created[3:]:
+            with pytest.raises(S3Error) as e:
+                storage.upload_bytes(bucket, key, b"interdit", client=agent)
+            assert e.value.code == "AccessDenied", (bucket, key)
+    finally:
+        for bucket, key in created:
+            try:
+                root.remove_object(bucket, key)
+            except Exception:
+                pass
