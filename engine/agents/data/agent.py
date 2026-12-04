@@ -10,7 +10,7 @@ from engine.contract import ContractError, load_contract_from_storage, validate_
 
 
 def run(dataset_name: str, client=None) -> dict:
-    client = client or storage.get_client()
+    client = client or storage.get_agent_client("data")
 
     # 1. le contrat dit au moteur quoi faire ; on vérifie qu'il décrit bien ce dataset
     contract = load_contract_from_storage(dataset_name, client=client)
