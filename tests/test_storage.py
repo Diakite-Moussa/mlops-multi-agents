@@ -31,7 +31,7 @@ def test_key_layout_follows_project_spec():
     assert storage.raw_key("clients", "clients.csv") == "clients/clients.csv"
     assert storage.dataset_key("clients", digest) == "clients/" + "ab" * 32 + "/clean.csv"
     assert storage.dataset_key("clients", digest, "quality_report.json").endswith("/quality_report.json")
-    assert storage.model_key("clients", "v3") == "clients/v3/model.pkl"
+    assert storage.model_key("clients", "v3") == "clients/v3/model.joblib"
     assert storage.report_key("clients", "run42", "qa_report.json") == "clients/run42/qa_report.json"
 
 

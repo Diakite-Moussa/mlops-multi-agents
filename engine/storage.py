@@ -5,7 +5,7 @@ L'organisation des buckets suit le document du projet :
 
     raw/<nom>/                      datasets bruts + contrat
     datasets/<nom>/<hash>/          clean.csv, quality_report.json
-    models/<nom>/<version>/         model.pkl, metadata.json
+    models/<nom>/<version>/         model.joblib, metadata.json
     reports/<nom>/<run_id>/         qa_report.json, release_report.json
     mlflow/                         artefacts MLflow
 """
@@ -75,7 +75,7 @@ def dataset_key(name: str, digest: str, filename: str = "clean.csv") -> str:
     return f"{name}/{digest.removeprefix('sha256:')}/{filename}"
 
 
-def model_key(name: str, version: str, filename: str = "model.pkl") -> str:
+def model_key(name: str, version: str, filename: str = "model.joblib") -> str:
     return f"{name}/{version}/{filename}"
 
 

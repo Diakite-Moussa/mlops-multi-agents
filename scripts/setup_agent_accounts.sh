@@ -30,5 +30,7 @@ create_agent() {   # create_agent <nom> <utilisateur> <mot de passe>
 
 create_agent data "${AGENT_DATA_USER:?AGENT_DATA_USER manquant dans .env}" \
                   "${AGENT_DATA_PASSWORD:?AGENT_DATA_PASSWORD manquant dans .env}"
+create_agent training "${AGENT_TRAINING_USER:?AGENT_TRAINING_USER manquant dans .env}" \
+                      "${AGENT_TRAINING_PASSWORD:?AGENT_TRAINING_PASSWORD manquant dans .env}"
 
 echo "terminé."
