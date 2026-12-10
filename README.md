@@ -26,8 +26,8 @@ Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclarati
 | Sprint | Contenu | État |
 |---|---|---|
 | S0 | Socle : dépôt, infra, contrat YAML, stockage MinIO, datasets de test | Terminé |
-| S1 | Agent Data | À faire |
-| S2 | Agent Training | À faire |
+| S1 | Agent Data | Terminé |
+| S2 | Agent Training | Terminé |
 | S3 | Agent QA | À faire |
 | S4 | Quality Gate + orchestration LangGraph | À faire |
 | S5 | Registre + Release + Kubernetes | À faire |
@@ -87,7 +87,16 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 - MinIO console : http://localhost:9001
 - MLflow : http://localhost:5000
 
-### 3. Buckets et datasets de test
+### 3. Image `mc` et comptes des agents
+
+```bash
+docker build -t local/mc infra/mc          # client MinIO (mc) utilisé par le script ci-dessous
+bash scripts/setup_agent_accounts.sh       # crée agent-data et agent-training (idempotent)
+```
+
+Les identifiants des agents viennent du `.env` (`AGENT_*_USER` / `AGENT_*_PASSWORD`). Sans ces comptes, les agents refusent de démarrer : il n'y a volontairement aucun repli sur le compte root. Les tests de permissions (`tests/test_agent_permissions.py`) se sautent tant que les comptes n'existent pas.
+
+### 4. Buckets et datasets de test
 
 ```bash
 python -m scripts.init_storage          # crée les buckets (idempotent)
@@ -96,7 +105,7 @@ python -m scripts.prepare_datasets      # dépose adult, titanic, california-hou
 
 Les datasets sont téléchargés via scikit-learn (OpenML), sans compte ni clé API.
 
-### 4. Valider un contrat
+### 5. Valider un contrat
 
 ```bash
 python -m scripts.validate_contract contracts/example.yaml
@@ -122,12 +131,12 @@ k8s/ serving/ ui/ experiments/   prévus pour S5 à S8
 .github/       workflows CI/CD (S6)
 ```
 
-## Sécurité (prévu)
+## Sécurité
 
-- Un compte MinIO par agent, avec politiques minimales.
-- Un seul kubeconfig, côté Release, avec RBAC limité à un namespace.
-- Release refuse de démarrer sans `approval=true` dans l'état.
-- Secrets séparés dans GitHub Actions.
+- Un compte MinIO par agent, avec politiques minimales : fait pour Data et Training (`infra/minio/policies/`), vérifié par les tests ; QA et Release à venir.
+- Un seul kubeconfig, côté Release, avec RBAC limité à un namespace (prévu, S5).
+- Release refuse de démarrer sans `approval=true` dans l'état (prévu, S5).
+- Secrets séparés dans GitHub Actions (prévu, S6).
 
 ## Documentation
 
