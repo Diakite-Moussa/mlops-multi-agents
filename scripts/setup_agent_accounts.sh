@@ -33,4 +33,7 @@ create_agent data "${AGENT_DATA_USER:?AGENT_DATA_USER manquant dans .env}" \
 create_agent training "${AGENT_TRAINING_USER:?AGENT_TRAINING_USER manquant dans .env}" \
                       "${AGENT_TRAINING_PASSWORD:?AGENT_TRAINING_PASSWORD manquant dans .env}"
 
+
+create_agent qa "${AGENT_QA_USER:?AGENT_QA_USER manquant dans .env}" \
+                "${AGENT_QA_PASSWORD:?AGENT_QA_PASSWORD manquant dans .env}"
 echo "terminé."
