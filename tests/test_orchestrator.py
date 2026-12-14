@@ -1,0 +1,112 @@
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+
+from engine import storage
+from engine.orchestrator import build_graph, resume_pipeline, run_pipeline
+from tests.fakes import FakeClient
+from tests.test_llm import FakeProvider
+from tests.test_training_agent import CONTRACT, FakeTracker
+from tests.test_training_ops import make_df
+
+
+def _deposit(client: FakeClient, df=None, contract=CONTRACT, name="clients"):
+    df = make_df(400) if df is None else df
+    storage.upload_bytes("raw", f"{name}/{name}.csv", df.to_csv(index=False).encode(), client=client)
+    storage.upload_bytes("raw", f"{name}/contract.yaml", contract.encode(), client=client)
+
+
+def test_nominal_pipeline_interrupts_then_approves_and_rejects():
+    client, tracker = FakeClient(), FakeTracker()
+    _deposit(client)
+    notifs = []
+    app = build_graph(
+        MemorySaver(),
+        client=client,
+        tracker=tracker,
+        llm_provider=FakeProvider("OK pour déploiement."),
+        notifier=lambda *args: notifs.append(args) or {"sent": False, "channel": "test"},
+    )
+    cfg = {"configurable": {"thread_id": "run-1"}}
+    paused = app.invoke({"run_id": "run-1", "dataset_name": "clients", "decisions": [], "status": "running"}, cfg)
+
+    assert "__interrupt__" in paused
+    assert paused["status"] == "awaiting_approval"
+    assert paused["gate_decision"]["passed"] is True
+    assert [d["agent"] for d in paused["decisions"]] == ["data", "training", "qa", "quality_gate"]
+    assert notifs == []
+
+    approved = app.invoke(Command(resume={"approved": True, "comment": "LGTM"}), cfg)
+    assert approved["status"] == "approved"
+    assert approved["approval"] is True
+    assert approved["decisions"][-1]["agent"] == "human"
+
+
+def test_pipeline_stops_at_gate_when_model_fails_fairness():
+    client = FakeClient()
+    contract = CONTRACT.replace("metric_primary: f1", "metric_primary: f1\n  gate_overrides:\n    max_fairness_gap: 0.0")
+    _deposit(client, contract=contract)
+    app = build_graph(MemorySaver(), client=client, tracker=FakeTracker(), llm_provider=FakeProvider())
+
+    out = app.invoke(
+        {"run_id": "run-bias", "dataset_name": "clients", "decisions": [], "status": "running"},
+        {"configurable": {"thread_id": "run-bias"}},
+    )
+    assert "__interrupt__" not in out
+    assert out["status"] == "rejected_by_gate"
+    assert out["gate_decision"]["passed"] is False
+
+
+def test_pipeline_fails_and_notifies_on_corrupted_data():
+    client = FakeClient()
+    df = make_df(100)
+    df["churn"] = 1  # une seule classe -> DataError
+    _deposit(client, df=df)
+    notifs = []
+    app = build_graph(
+        MemorySaver(),
+        client=client,
+        tracker=FakeTracker(),
+        notifier=lambda r, d, e: notifs.append((r, d, e)) or {"sent": True, "channel": "webhook"},
+    )
+
+    out = app.invoke(
+        {"run_id": "run-bad", "dataset_name": "clients", "decisions": [], "status": "running"},
+        {"configurable": {"thread_id": "run-bad"}},
+    )
+    assert out["status"] == "failed"
+    assert len(notifs) == 1 and notifs[0][0] == "run-bad"
+    assert [d["agent"] for d in out["decisions"]] == ["data", "notifier"]
+
+
+def test_sqlite_persistence_resumes_across_invocations(tmp_path):
+    client, tracker = FakeClient(), FakeTracker()
+    _deposit(client)
+    db = tmp_path / "checkpoints.db"
+
+    paused = run_pipeline(
+        "clients",
+        run_id="run-sqlite",
+        db_path=db,
+        client=client,
+        tracker=tracker,
+        llm_provider=FakeProvider("Résumé SQLite."),
+    )
+    assert "__interrupt__" in paused and db.exists()
+
+    resumed = resume_pipeline(
+        "run-sqlite",
+        approved=False,
+        comment="refusé en revue",
+        db_path=db,
+        client=client,
+        tracker=tracker,
+        llm_provider=FakeProvider("Résumé SQLite."),
+    )
+    assert resumed["status"] == "rejected_by_human"
+    assert resumed["approval"] is False
+
+def test_resume_unknown_run_id_raises(tmp_path):
+    import pytest
+
+    with pytest.raises(ValueError, match="aucun run en attente"):
+        resume_pipeline("inconnu", approved=True, db_path=tmp_path / "checkpoints.db")    
