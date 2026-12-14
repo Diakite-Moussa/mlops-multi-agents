@@ -31,6 +31,8 @@ def test_list_and_get_run_expose_a_paused_run(tmp_path):
 
     run = get_run("run-1", db)
     assert run["dataset_name"] == "clients"
+    assert run["updated_at"] is not None
+    assert "created_at" not in run
     assert run["gate_decision"]["passed"] is True
     assert [d["agent"] for d in run["decisions"]] == ["data", "training", "qa", "quality_gate"]
 

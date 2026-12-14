@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
             _print_summary(decide(args.run_id, approved=(args.cmd == "approve"), comment=args.comment))
         elif args.cmd == "list":
             for r in list_runs():
-                print(f"{r.get('run_id')}\t{r.get('dataset_name')}\t{r.get('status')}\t{r.get('created_at')}")
+                print(f"{r.get('run_id')}\t{r.get('dataset_name')}\t{r.get('status')}\t{r.get('updated_at')}")
         elif args.cmd == "show":
             print(json.dumps(get_run(args.run_id), indent=2, ensure_ascii=False))
     except ValueError as exc:

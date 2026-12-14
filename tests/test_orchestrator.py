@@ -34,6 +34,9 @@ def test_nominal_pipeline_interrupts_then_approves_and_rejects():
     assert paused["status"] == "awaiting_approval"
     assert paused["gate_decision"]["passed"] is True
     assert [d["agent"] for d in paused["decisions"]] == ["data", "training", "qa", "quality_gate"]
+    gate_entry = paused["decisions"][-1]
+    assert gate_entry["why"] == "gate validé : approbation humaine requise"
+    assert gate_entry["outputs"]["llm_summary"] == "OK pour déploiement."
     assert notifs == []
 
     approved = app.invoke(Command(resume={"approved": True, "comment": "LGTM"}), cfg)
