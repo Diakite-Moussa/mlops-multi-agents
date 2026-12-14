@@ -1,0 +1,261 @@
+"""Orchestrateur LangGraph : Data -> Training -> QA -> Quality Gate -> Approbation humaine."""
+import os
+import sqlite3
+import uuid
+from pathlib import Path
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from engine import llm, storage
+from engine.agents.data import agent as data_agent
+from engine.agents.qa import agent as qa_agent
+from engine.agents.training import agent as training_agent
+from engine.contract import load_contract_from_storage
+from engine.gate import DEFAULT_GATE_PATH, evaluate_gate, load_gate_config
+from engine.orchestrator.notify import notify_failure
+from engine.orchestrator.state import PipelineState, make_decision
+
+DEFAULT_DB_PATH = Path("logs/checkpoints.db")
+
+
+def open_sqlite_checkpointer(db_path: str | Path | None = None) -> tuple[SqliteSaver, sqlite3.Connection]:
+    path = Path(db_path or os.getenv("CHECKPOINT_DB_PATH", str(DEFAULT_DB_PATH)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), check_same_thread=False)
+    saver = SqliteSaver(conn)
+    saver.setup()
+    return saver, conn
+
+
+def build_graph(
+    checkpointer,
+    client=None,
+    tracker=None,
+    llm_provider=None,
+    notifier=notify_failure,
+    gate_path: str | Path = DEFAULT_GATE_PATH,
+    tests_passed: bool = True,
+):
+    def node_data(state: PipelineState) -> dict:
+        try:
+            out = data_agent.run(state["dataset_name"], client=client)
+            return {
+                "dataset_hash": out["dataset_hash"],
+                "decisions": [out["decision"]],
+                "status": "data_done",
+            }
+        except Exception as exc:
+            msg = f"data: {exc}"
+            return {
+                "status": "failed",
+                "error": msg,
+                "decisions": [make_decision("data", "fail", msg, {"dataset_name": state["dataset_name"]})],
+            }
+
+    def node_training(state: PipelineState) -> dict:
+        try:
+            out = training_agent.run(
+                state["dataset_name"],
+                state["dataset_hash"],
+                run_id=state["run_id"],
+                client=client,
+                tracker=tracker,
+            )
+            return {
+                "mlflow_run_id": out["mlflow_run_id"],
+                "model_uri": out["model_uri"],
+                "metrics": out["metrics"],
+                "decisions": [out["decision"]],
+                "status": "training_done",
+            }
+        except Exception as exc:
+            msg = f"training: {exc}"
+            return {
+                "status": "failed",
+                "error": msg,
+                "decisions": [make_decision("training", "fail", msg, {"dataset_hash": state.get("dataset_hash")})],
+            }
+
+    def node_qa(state: PipelineState) -> dict:
+        try:
+            out = qa_agent.run(
+                state["dataset_name"],
+                state["dataset_hash"],
+                run_id=state["run_id"],
+                client=client,
+            )
+            return {
+                "qa_report": out["qa_report"],
+                "qa_report_uri": out["qa_report_uri"],
+                "decisions": [out["decision"]],
+                "status": "qa_done",
+            }
+        except Exception as exc:
+            msg = f"qa: {exc}"
+            return {
+                "status": "failed",
+                "error": msg,
+                "decisions": [make_decision("qa", "fail", msg, {"model_uri": state.get("model_uri")})],
+            }
+
+    def node_quality_gate(state: PipelineState) -> dict:
+        try:
+            contract_client = client or storage.get_agent_client("qa")
+            contract = load_contract_from_storage(state["dataset_name"], client=contract_client)
+            gate_cfg = load_gate_config(gate_path)
+            gate_decision = evaluate_gate(state["qa_report"], contract, gate_cfg, tests_passed=tests_passed)
+            summary = llm.summarize_qa(state["dataset_name"], state["qa_report"], gate_decision, provider=llm_provider)
+
+            if not gate_decision["passed"]:
+                status = "rejected_by_gate"
+                why = "gate refusé : " + " ; ".join(gate_decision["reasons"])
+            elif gate_decision["requires_human_approval"]:
+                status = "awaiting_approval"
+                why = summary["summary"]
+            else:
+                status = "approved"
+                why = "gate validé sans approbation humaine requise"
+
+            return {
+                "gate_decision": gate_decision,
+                "qa_summary": summary,
+                "approval": True if status == "approved" else None,
+                "status": status,
+                "decisions": [
+                    make_decision(
+                        "quality_gate",
+                        "evaluate_gate",
+                        why,
+                        inputs={"qa_report_uri": state.get("qa_report_uri")},
+                        outputs={"passed": gate_decision["passed"], "llm_fallback": summary["fallback"]},
+                    )
+                ],
+            }
+        except Exception as exc:
+            msg = f"quality_gate: {exc}"
+            return {
+                "status": "failed",
+                "error": msg,
+                "decisions": [make_decision("quality_gate", "fail", msg)],
+            }
+
+    def node_human_approval(state: PipelineState) -> dict:
+        response = interrupt({
+            "run_id": state["run_id"],
+            "dataset_name": state["dataset_name"],
+            "metrics": state.get("metrics"),
+            "gate_decision": state.get("gate_decision"),
+            "summary": (state.get("qa_summary") or {}).get("summary"),
+        })
+        if isinstance(response, dict):
+            approved = bool(response.get("approved", False))
+            comment = str(response.get("comment") or "")
+        else:
+            approved = bool(response)
+            comment = ""
+        status = "approved" if approved else "rejected_by_human"
+        why = ("approuvé par l'humain" if approved else "rejeté par l'humain") + (f" ({comment})" if comment else "")
+        return {
+            "approval": approved,
+            "approval_comment": comment or None,
+            "status": status,
+            "decisions": [
+                make_decision(
+                    "human",
+                    "approve" if approved else "reject",
+                    why,
+                    inputs={"run_id": state["run_id"]},
+                    outputs={"approval": approved},
+                )
+            ],
+        }
+
+    def node_notify_failure(state: PipelineState) -> dict:
+        notif = notifier(state["run_id"], state["dataset_name"], state.get("error") or "erreur inconnue")
+        return {
+            "notification": notif,
+            "decisions": [
+                make_decision(
+                    "notifier",
+                    "notify_failure",
+                    f"notification ({notif['channel']})",
+                    outputs={"sent": notif["sent"]},
+                )
+            ],
+        }
+
+    def route_after_agent(next_node: str):
+        return lambda s: "notify_failure" if s.get("status") == "failed" else next_node
+
+    def route_after_gate(state: PipelineState) -> str:
+        status = state.get("status")
+        if status == "failed":
+            return "notify_failure"
+        if status == "awaiting_approval":
+            return "human_approval"
+        return END
+
+    graph = StateGraph(PipelineState)
+    graph.add_node("data", node_data)
+    graph.add_node("training", node_training)
+    graph.add_node("qa", node_qa)
+    graph.add_node("quality_gate", node_quality_gate)
+    graph.add_node("human_approval", node_human_approval)
+    graph.add_node("notify_failure", node_notify_failure)
+
+    graph.add_edge(START, "data")
+    graph.add_conditional_edges("data", route_after_agent("training"), {"training": "training", "notify_failure": "notify_failure"})
+    graph.add_conditional_edges("training", route_after_agent("qa"), {"qa": "qa", "notify_failure": "notify_failure"})
+    graph.add_conditional_edges("qa", route_after_agent("quality_gate"), {"quality_gate": "quality_gate", "notify_failure": "notify_failure"})
+    graph.add_conditional_edges("quality_gate", route_after_gate, {"human_approval": "human_approval", "notify_failure": "notify_failure", END: END})
+    graph.add_edge("human_approval", END)
+    graph.add_edge("notify_failure", END)
+
+    return graph.compile(checkpointer=checkpointer)
+
+
+def run_pipeline(
+    dataset_name: str,
+    run_id: str | None = None,
+    db_path: str | Path | None = None,
+    **graph_kwargs,
+) -> dict:
+    """Lance le pipeline jusqu'à la gate (ou l'interruption humaine)."""
+    run_id = run_id or uuid.uuid4().hex[:12]
+    saver, conn = open_sqlite_checkpointer(db_path)
+    try:
+        app = build_graph(saver, **graph_kwargs)
+        initial: PipelineState = {
+            "run_id": run_id,
+            "dataset_name": dataset_name,
+            "decisions": [],
+            "status": "running",
+        }
+        return app.invoke(initial, config={"configurable": {"thread_id": run_id}})
+    finally:
+        conn.close()
+
+
+def resume_pipeline(
+    run_id: str,
+    approved: bool,
+    comment: str = "",
+    db_path: str | Path | None = None,
+    **graph_kwargs,
+) -> dict:
+    """Reprend un run interrompu après approbation ou rejet humain."""
+    saver, conn = open_sqlite_checkpointer(db_path)
+    try:
+        app = build_graph(saver, **graph_kwargs)
+        config = {"configurable": {"thread_id": run_id}}
+        snapshot = app.get_state(config)
+        if not snapshot.values or not snapshot.interrupts:
+            raise ValueError(f"aucun run en attente d'approbation pour run_id={run_id!r}")
+        return app.invoke(
+            Command(resume={"approved": approved, "comment": comment}),
+            config=config,
+        )
+    finally:
+        conn.close()
