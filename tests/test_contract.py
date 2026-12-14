@@ -56,7 +56,11 @@ def test_yaml_roundtrip():
     assert parse_contract(contract_to_yaml(c)) == c
 
 
-@pytest.mark.parametrize("path", sorted(CONTRACTS_DIR.glob("*.yaml")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path",
+    [p for p in sorted(CONTRACTS_DIR.glob("*.yaml")) if p.name != "gate.yaml"],
+    ids=lambda p: p.name,
+)
 def test_every_contract_in_repo_is_valid(path):
     assert load_contract(path).name
 

@@ -1,0 +1,7 @@
+gate:
+  min_primary_metric_delta: -0.02   # max 2 % de dégradation vs production
+  min_primary_metric: null          # seuil absolu optionnel (ex. 0.75)
+  max_fairness_gap: 0.10
+  max_robustness_drop: 0.05
+  tests_must_pass: true
+  require_human_approval: true
