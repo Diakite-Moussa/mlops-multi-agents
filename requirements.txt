@@ -127,4 +127,4 @@ zipp==4.1.2
 zstandard==0.25.0
 
 evidently==0.7.23
-
+langgraph-checkpoint-sqlite==3.0.1

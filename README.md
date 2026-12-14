@@ -19,7 +19,7 @@ MinIO (raw) -> Data -> Training -> QA -> Quality Gate -> [Approbation humaine] -
 | **QA** | Non-régression, robustesse, dérive, équité | Lecture seule, écrit `qa_report.json` |
 | **Release** | Build, déploiement progressif, rollback | Seul à détenir le kubeconfig, après approbation |
 
-Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclaratif (seuils définis dans le contrat).
+Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclaratif (`contracts/gate.yaml`, surchargeable via `gate_overrides` dans chaque contrat).
 
 ## État d'avancement
 
@@ -29,7 +29,7 @@ Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclarati
 | S1 | Agent Data | Terminé |
 | S2 | Agent Training | Terminé |
 | S3 | Agent QA | Terminé |
-| S4 | Quality Gate + orchestration LangGraph | À faire |
+| S4 | Quality Gate + orchestration LangGraph | Terminé |
 | S5 | Registre + Release + Kubernetes | À faire |
 | S6 | CI/CD (GitHub Actions) | À faire |
 | S7 | IHM de suivi et d'approbation | À faire |
@@ -55,7 +55,7 @@ dataset:
 
 Le contrat refuse les champs inconnus, vérifie que la métrique correspond à la tâche (classification : `accuracy`, `f1`, `precision`, `recall`, `roc_auc` ; régression : `rmse`, `mae`, `r2`) et contrôle les surcharges du gate.
 
-Contrats fournis dans `contracts/` : `adult`, `titanic`, `california-housing`, plus `example`.
+Contrats fournis dans `contracts/` : `adult`, `titanic`, `california-housing`, plus `example` et les seuils par défaut du Quality Gate (`contracts/gate.yaml`).
 
 ## Organisation MinIO
 
@@ -111,6 +111,16 @@ Les datasets sont téléchargés via scikit-learn (OpenML), sans compte ni clé 
 python -m scripts.validate_contract contracts/example.yaml
 ```
 
+### 6. Exécuter le pipeline (LangGraph + Quality Gate)
+
+```bash
+python -m scripts.run_pipeline run california-housing
+python -m scripts.run_pipeline approve <run_id> --comment "Validation"
+python -m scripts.run_pipeline reject <run_id> --comment "Motif du rejet"
+```
+
+L'état des runs est persisté dans SQLite (`CHECKPOINT_DB_PATH`, par défaut `logs/checkpoints.db`) pour permettre l'interruption et la reprise humaine. La synthèse QA utilise Groq (`GROQ_API_KEY` optionnelle) avec repli déterministe automatique.
+
 ## Tests
 
 ```bash
@@ -122,7 +132,7 @@ pytest -m "not integration"        # sans infrastructure
 
 ```
 engine/        moteur générique (contrat, stockage, agents, gate, orchestrateur)
-contracts/     contrats YAML des datasets
+contracts/     contrats YAML des datasets et configuration du Quality Gate (`gate.yaml`)
 scripts/       outils en ligne de commande
 tests/         tests unitaires et d'intégration
 infra/         docker-compose, Dockerfiles (MinIO, MLflow)
