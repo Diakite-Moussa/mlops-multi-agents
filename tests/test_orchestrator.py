@@ -1,8 +1,9 @@
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
+import pytest
 
 from engine import storage
-from engine.orchestrator import build_graph, resume_pipeline, run_pipeline
+from engine.orchestrator import build_graph, decide, get_run, list_runs, resume_pipeline, run_pipeline
 from tests.fakes import FakeClient
 from tests.test_llm import FakeProvider
 from tests.test_training_agent import CONTRACT, FakeTracker
@@ -106,7 +107,65 @@ def test_sqlite_persistence_resumes_across_invocations(tmp_path):
     assert resumed["approval"] is False
 
 def test_resume_unknown_run_id_raises(tmp_path):
-    import pytest
-
     with pytest.raises(ValueError, match="aucun run en attente"):
-        resume_pipeline("inconnu", approved=True, db_path=tmp_path / "checkpoints.db")    
+        resume_pipeline("inconnu", approved=True, db_path=tmp_path / "checkpoints.db")
+
+
+def test_api_list_get_and_decide(tmp_path):
+    client, tracker = FakeClient(), FakeTracker()
+    _deposit(client)
+    db = tmp_path / "checkpoints.db"
+
+    assert list_runs(db_path=db) == []
+    with pytest.raises(ValueError, match="introuvable"):
+        get_run("inexistant", db_path=db)
+
+    run_pipeline(
+        "clients",
+        run_id="run-api",
+        db_path=db,
+        client=client,
+        tracker=tracker,
+        llm_provider=FakeProvider("Synthèse API."),
+    )
+    runs = list_runs(db_path=db)
+    assert len(runs) == 1
+    assert runs[0]["run_id"] == "run-api"
+    assert runs[0]["awaiting_approval"] is True
+
+    detail = get_run("run-api", db_path=db)
+    assert detail["status"] == "awaiting_approval"
+    assert detail["qa_summary"]["summary"] == "Synthèse API."
+
+    updated = decide(
+        "run-api",
+        approved=True,
+        comment="Validé via API",
+        db_path=db,
+        client=client,
+        tracker=tracker,
+        llm_provider=FakeProvider("Synthèse API."),
+    )
+    assert updated["status"] == "approved"
+    assert updated["awaiting_approval"] is False
+    assert updated["approval"] is True
+    assert updated["approval_comment"] == "Validé via API"
+
+
+def test_pipeline_blocks_when_tests_failed():
+    client = FakeClient()
+    _deposit(client)
+    app = build_graph(
+        MemorySaver(),
+        client=client,
+        tracker=FakeTracker(),
+        llm_provider=FakeProvider(),
+        tests_passed=False,
+    )
+    out = app.invoke(
+        {"run_id": "run-tests-ko", "dataset_name": "clients", "decisions": [], "status": "running"},
+        {"configurable": {"thread_id": "run-tests-ko"}},
+    )
+    assert out["status"] == "rejected_by_gate"
+    assert out["gate_decision"]["passed"] is False
+    assert any("tests_must_pass" in r for r in out["gate_decision"]["reasons"])
