@@ -137,3 +137,70 @@ def fairness(pipeline, test_df: pd.DataFrame, contract: DatasetContract, numeric
         "gap_definition": "max sur les attributs sensibles de equalized_odds_difference",
         "features": features,
     }
+
+
+# --- 4. dérive des données (Evidently) --------------------------------------------------------
+
+def _load_evidently():
+    """Import tardif d'Evidently (+ shim pour pandas 3 où infer_dtype_from_object a disparu)."""
+    import pandas.core.dtypes.common as pd_common
+
+    if not hasattr(pd_common, "infer_dtype_from_object"):
+        pd_common.infer_dtype_from_object = pd.api.types.infer_dtype
+    from evidently import Report
+    from evidently.presets import DataDriftPreset
+
+    return Report, DataDriftPreset
+
+
+def drift(current_df: pd.DataFrame, reference_df: pd.DataFrame | None,
+          columns: list[str], drift_share: float = 0.5) -> dict:
+    if reference_df is None:
+        return {"skipped": True, "reason": "aucun jeu de référence pour mesurer la dérive"}
+    cols = [c for c in columns if c in current_df.columns and c in reference_df.columns]
+    if not cols:
+        return {"skipped": True, "reason": "aucune colonne commune pour mesurer la dérive"}
+
+    Report, DataDriftPreset = _load_evidently()
+    report = Report([DataDriftPreset(columns=cols, drift_share=drift_share)], include_tests=True)
+    snapshot = report.run(current_data=current_df[cols], reference_data=reference_df[cols]).dict()
+
+    drifted_count, share = 0, 0.0
+    per_column: dict[str, dict] = {}
+    for m in snapshot.get("metrics", []):
+        cfg = m.get("config", {})
+        mtype = cfg.get("type", "")
+        if mtype.endswith("DriftedColumnsCount"):
+            val = m.get("value", {})
+            drifted_count = int(val.get("count", 0))
+            share = _num(val.get("share", 0.0)) or 0.0
+        elif mtype.endswith("ValueDrift"):
+            col = cfg.get("column")
+            if col:
+                per_column[col] = {
+                    "method": cfg.get("method"),
+                    "score": _num(m.get("value")),
+                    "threshold": _num(cfg.get("threshold")),
+                    "drifted": False,
+                }
+
+    for t in snapshot.get("tests", []):
+        params = t.get("metric_config", {}).get("params", {})
+        if params.get("type", "").endswith("ValueDrift"):
+            col = params.get("column")
+            if col in per_column:
+                status = t.get("status")
+                status_val = getattr(status, "value", status)
+                per_column[col]["drifted"] = (str(status_val).upper() == "FAIL")
+
+    drifted_columns = sorted(col for col, info in per_column.items() if info["drifted"])
+    return {
+        "skipped": False,
+        "dataset_drift": share >= drift_share,
+        "drift_share_threshold": drift_share,
+        "n_columns": len(cols),
+        "n_drifted_columns": drifted_count,
+        "drift_share": share,
+        "drifted_columns": drifted_columns,
+        "columns": per_column,
+    }

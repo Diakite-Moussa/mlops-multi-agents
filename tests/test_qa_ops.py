@@ -137,3 +137,25 @@ def test_fairness_report_is_valid_json():
     biased = FakePipeline(lambda X: np.where(X["group"] == "b", 0, 1))
     out = ops.fairness(biased, df, make_contract(), *FEATURES)
     json.dumps(out, allow_nan=False)                                  # pas de NaN dans le rapport
+
+# --- dérive (Evidently) ----------------------------------------------------------------------------
+
+def test_drift_skipped_without_reference_or_columns():
+    df = make_df(50)
+    assert ops.drift(df, None, ["x1", "x2"])["skipped"] is True
+    assert ops.drift(df, df, ["inconnue"])["skipped"] is True
+
+
+def test_drift_detects_shifted_distribution_and_stays_valid_json():
+    ref = make_df(200, seed=0)
+    same = make_df(200, seed=1)
+    no_drift = ops.drift(same, ref, ["x1", "x2", "group"])
+    assert no_drift["skipped"] is False and no_drift["dataset_drift"] is False
+
+    shifted = ref.copy()
+    shifted["x1"] = shifted["x1"] + 5.0
+    shifted["group"] = "b"
+    drifted = ops.drift(shifted, ref, ["x1", "x2", "group"])
+    assert drifted["skipped"] is False and drifted["dataset_drift"] is True
+    assert "x1" in drifted["drifted_columns"] and "group" in drifted["drifted_columns"]
+    json.dumps(drifted, allow_nan=False)
