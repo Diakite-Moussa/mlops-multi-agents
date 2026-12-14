@@ -16,7 +16,7 @@ MinIO (raw) -> Data -> Training -> QA -> Quality Gate -> [Approbation humaine] -
 |---|---|---|
 | **Data** | Qualité, nettoyage journalisé, hash SHA-256, versionnement | Lit `raw/`, écrit `datasets/` |
 | **Training** | Pipeline scikit-learn dynamique, seeds fixées, suivi MLflow | Lit `datasets/`, écrit les modèles candidats |
-| **QA** | Non-régression, robustesse, dérive, équité | Lecture seule |
+| **QA** | Non-régression, robustesse, dérive, équité | Lecture seule, écrit `qa_report.json` |
 | **Release** | Build, déploiement progressif, rollback | Seul à détenir le kubeconfig, après approbation |
 
 Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclaratif (seuils définis dans le contrat).
@@ -28,7 +28,7 @@ Un échec d'agent arrête le pipeline et notifie. Le quality gate est déclarati
 | S0 | Socle : dépôt, infra, contrat YAML, stockage MinIO, datasets de test | Terminé |
 | S1 | Agent Data | Terminé |
 | S2 | Agent Training | Terminé |
-| S3 | Agent QA | À faire |
+| S3 | Agent QA | Terminé |
 | S4 | Quality Gate + orchestration LangGraph | À faire |
 | S5 | Registre + Release + Kubernetes | À faire |
 | S6 | CI/CD (GitHub Actions) | À faire |
@@ -62,7 +62,7 @@ Contrats fournis dans `contracts/` : `adult`, `titanic`, `california-housing`, p
 ```
 raw/<nom>/                  dataset brut + contract.yaml
 datasets/<nom>/<hash>/      clean.csv, quality_report.json
-models/<nom>/<version>/     model.pkl, metadata.json
+models/<nom>/<version>/     model.joblib, metadata.json
 reports/<nom>/<run_id>/     qa_report.json, release_report.json
 mlflow/                     artefacts MLflow
 ```
@@ -91,7 +91,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 
 ```bash
 docker build -t local/mc infra/mc          # client MinIO (mc) utilisé par le script ci-dessous
-bash scripts/setup_agent_accounts.sh       # crée agent-data et agent-training (idempotent)
+bash scripts/setup_agent_accounts.sh       # crée agent-data, agent-training et agent-qa (idempotent)
 ```
 
 Les identifiants des agents viennent du `.env` (`AGENT_*_USER` / `AGENT_*_PASSWORD`). Sans ces comptes, les agents refusent de démarrer : il n'y a volontairement aucun repli sur le compte root. Les tests de permissions (`tests/test_agent_permissions.py`) se sautent tant que les comptes n'existent pas.
@@ -133,7 +133,7 @@ k8s/ serving/ ui/ experiments/   prévus pour S5 à S8
 
 ## Sécurité
 
-- Un compte MinIO par agent, avec politiques minimales : fait pour Data et Training (`infra/minio/policies/`), vérifié par les tests ; QA et Release à venir.
+- Un compte MinIO par agent, avec politiques minimales : fait pour Data, Training et QA (`infra/minio/policies/`), vérifié par les tests ; Release à venir.
 - Un seul kubeconfig, côté Release, avec RBAC limité à un namespace (prévu, S5).
 - Release refuse de démarrer sans `approval=true` dans l'état (prévu, S5).
 - Secrets séparés dans GitHub Actions (prévu, S6).
