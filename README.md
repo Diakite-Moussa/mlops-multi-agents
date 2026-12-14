@@ -91,7 +91,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 
 ```bash
 docker build -t local/mc infra/mc          # client MinIO (mc) utilisé par le script ci-dessous
-bash scripts/setup_agent_accounts.sh       # crée agent-data, agent-training et agent-qa (idempotent)
+bash scripts/setup_agent_accounts.sh       # crée agent-data, agent-training, agent-qa et agent-release (idempotent)
 ```
 
 Les identifiants des agents viennent du `.env` (`AGENT_*_USER` / `AGENT_*_PASSWORD`). Sans ces comptes, les agents refusent de démarrer : il n'y a volontairement aucun repli sur le compte root. Les tests de permissions (`tests/test_agent_permissions.py`) se sautent tant que les comptes n'existent pas.
@@ -139,7 +139,7 @@ engine/        moteur générique (contrat, stockage, agents, gate, orchestrateu
 contracts/     contrats YAML des datasets et configuration du Quality Gate (`gate.yaml`)
 scripts/       outils en ligne de commande
 tests/         tests unitaires et d'intégration
-infra/         docker-compose, Dockerfiles (MinIO, MLflow)
+infra/         docker-compose, Dockerfiles (MinIO, mc, MLflow)
 docs/          protocole de comparaison (metrics.md)
 k8s/ serving/ ui/ experiments/   prévus pour S5 à S8
 .github/       workflows CI/CD (S6)
@@ -147,7 +147,7 @@ k8s/ serving/ ui/ experiments/   prévus pour S5 à S8
 
 ## Sécurité
 
-- Un compte MinIO par agent, avec politiques minimales : fait pour Data, Training et QA (`infra/minio/policies/`), vérifié par les tests ; Release à venir.
+- Un compte MinIO par agent, avec politiques minimales : fait pour Data, Training, QA et Release (`infra/minio/policies/`), vérifié par les tests.
 - Un seul kubeconfig, côté Release, avec RBAC limité à un namespace (prévu, S5).
 - Release refuse de démarrer sans `approval=true` dans l'état (prévu, S5).
 - Secrets séparés dans GitHub Actions (prévu, S6).
