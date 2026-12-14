@@ -102,3 +102,55 @@ def test_agent_training_has_least_privilege():
                 root.remove_object(bucket, key)
             except Exception:
                 pass
+
+
+@pytest.mark.integration
+def test_agent_qa_has_least_privilege():
+    try:
+        agent = storage.get_agent_client("qa")
+        list(agent.list_objects("datasets", prefix="_probe/"))
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    except S3Error as e:
+        if e.code == "InvalidAccessKeyId":
+            pytest.skip("compte agent-qa non créé : bash scripts/setup_agent_accounts.sh")
+        raise
+    except Exception as e:
+        pytest.skip(f"MinIO indisponible : {type(e).__name__}")
+
+    root = storage.get_client()
+    storage.ensure_buckets(client=root)
+    u = uuid.uuid4().hex
+    contract = ("raw", f"_selftest/{u}/contract.yaml")
+    secret = ("raw", f"_selftest/{u}/secret.csv")
+    model = ("models", f"_selftest/production/{u}.txt")
+    dataset = ("datasets", f"_selftest/{u}.txt")
+    report = ("reports", f"_selftest/{u}/qa_report.json")
+    other_report = ("reports", f"_selftest/{u}/release_report.json")
+    to_clean = [contract, secret, model, dataset, report, other_report]
+    try:
+        for bucket, key in (contract, secret, model, dataset):
+            storage.upload_bytes(bucket, key, b"x", client=root)
+
+        # autorisé : lire contrat, dataset et modèle ; écrire son rapport QA
+        for bucket, key in (contract, model, dataset):
+            assert storage.download_bytes(bucket, key, client=agent) == b"x"
+        storage.upload_bytes(*report, b"{}", client=agent)
+
+        # interdit : lire un CSV brut
+        with pytest.raises(S3Error) as e:
+            storage.download_bytes(*secret, client=agent)
+        assert e.value.code == "AccessDenied"
+
+        # interdit : écrire ailleurs que son rapport QA
+        for bucket, key in (model, dataset, secret, other_report, ("mlflow", f"_selftest/{u}.txt")):
+            with pytest.raises(S3Error) as e:
+                storage.upload_bytes(bucket, key, b"interdit", client=agent)
+            assert e.value.code == "AccessDenied", (bucket, key)
+            to_clean.append((bucket, key))
+    finally:
+        for bucket, key in to_clean:
+            try:
+                root.remove_object(bucket, key)
+            except Exception:
+                pass            
