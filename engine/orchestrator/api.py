@@ -12,7 +12,7 @@ def _resolve_db_path(db_path: str | Path | None = None) -> Path:
 
 def _snapshot_to_dict(snapshot) -> dict[str, Any]:
     data = dict(snapshot.values or {})
-    data["created_at"] = snapshot.created_at
+    data["updated_at"] = snapshot.created_at
     data["awaiting_approval"] = bool(snapshot.interrupts)
     return data
 
@@ -33,7 +33,7 @@ def list_runs(db_path: str | Path | None = None) -> list[dict[str, Any]]:
             snap = app.get_state({"configurable": {"thread_id": thread_id}})
             if snap.values and snap.values.get("run_id"):
                 runs.append(_snapshot_to_dict(snap))
-        runs.sort(key=lambda r: r.get("created_at") or "", reverse=True)
+        runs.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
         return runs
     finally:
         conn.close()

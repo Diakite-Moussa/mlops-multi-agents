@@ -113,7 +113,7 @@ def build_graph(
                 why = "gate refusé : " + " ; ".join(gate_decision["reasons"])
             elif gate_decision["requires_human_approval"]:
                 status = "awaiting_approval"
-                why = summary["summary"]
+                why = "gate validé : approbation humaine requise"
             else:
                 status = "approved"
                 why = "gate validé sans approbation humaine requise"
@@ -129,7 +129,11 @@ def build_graph(
                         "evaluate_gate",
                         why,
                         inputs={"qa_report_uri": state.get("qa_report_uri")},
-                        outputs={"passed": gate_decision["passed"], "llm_fallback": summary["fallback"]},
+                        outputs={
+                            "passed": gate_decision["passed"],
+                            "llm_fallback": summary["fallback"],
+                            "llm_summary": summary["summary"],
+                        },
                     )
                 ],
             }

@@ -25,7 +25,7 @@ class GroqProvider:
         timeout: float = 10.0,
     ):
         self.api_key = api_key if api_key is not None else os.getenv("GROQ_API_KEY", "")
-        self.model = model or os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
+        self.model = model or os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         self.base_url = base_url
         self.timeout = timeout
 
@@ -99,7 +99,9 @@ def summarize_qa(
     if provider is not None:
         system = (
             "Tu es un assistant MLOps concis. Résume en français (3 phrases max) les résultats QA "
-            "et la décision du Quality Gate pour aider un valideur humain. Ne modifie aucun chiffre."
+            "et la décision du Quality Gate pour aider un valideur humain. Ne modifie aucun chiffre, "
+            "ne confonds pas accuracy et precision, et ne mentionne une approbation humaine que si "
+            "gate.passed vaut true."
         )
         user = json.dumps({"dataset": dataset_name, "qa_report": qa_report, "gate": gate_decision}, ensure_ascii=False)
         try:
