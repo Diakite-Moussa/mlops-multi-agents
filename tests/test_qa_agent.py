@@ -55,6 +55,8 @@ def test_agent_compares_against_production_and_detects_drift():
     training_agent.run("clients", h1, run_id="r2", client=client, tracker=FakeTracker())
     same = agent.run("clients", h1, run_id="r2", client=client)["qa_report"]
     assert same["non_regression"]["has_baseline"] is True
+    assert same["non_regression"]["same_dataset"] is True
+    assert same["non_regression"]["comparison_basis"] == "same_test_df"
     assert same["non_regression"]["delta_relative"] == 0.0
     assert same["drift"]["skipped"] is False
     assert same["drift"]["dataset_drift"] is False
@@ -69,6 +71,9 @@ def test_agent_compares_against_production_and_detects_drift():
 
     drifted = agent.run("clients", h2, run_id="r3", client=client)["qa_report"]
     assert drifted["non_regression"]["has_baseline"] is True
+    assert drifted["non_regression"]["same_dataset"] is False
+    assert drifted["non_regression"]["comparison_basis"] == "same_test_df"
+    assert "note" in drifted["non_regression"]
     assert drifted["drift"]["skipped"] is False
     assert drifted["drift"]["dataset_drift"] is True
     assert "age" in drifted["drift"]["drifted_columns"]
