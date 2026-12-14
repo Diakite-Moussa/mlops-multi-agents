@@ -114,12 +114,16 @@ python -m scripts.validate_contract contracts/example.yaml
 ### 6. Exécuter le pipeline (LangGraph + Quality Gate)
 
 ```bash
-python -m scripts.run_pipeline run california-housing
-python -m scripts.run_pipeline approve <run_id> --comment "Validation"
-python -m scripts.run_pipeline reject <run_id> --comment "Motif du rejet"
+python -m engine.run run california-housing
+python -m engine.run approve <run_id> --comment "Validation"
+python -m engine.run reject <run_id> --comment "Motif du rejet"
+python -m engine.run list
+python -m engine.run show <run_id>
 ```
 
-L'état des runs est persisté dans SQLite (`CHECKPOINT_DB_PATH`, par défaut `logs/checkpoints.db`) pour permettre l'interruption et la reprise humaine. La synthèse QA utilise Groq (`GROQ_API_KEY` optionnelle) avec repli déterministe automatique.
+*(Alias équivalent : `python -m scripts.run_pipeline ...` ; option `--tests-failed` disponible pour la CI en S6.)*
+
+L'état des runs est persisté dans SQLite (`CHECKPOINT_DB_PATH`, par défaut `logs/checkpoints.db`) et exposé en Python via `engine/orchestrator/api.py` (`list_runs`, `get_run`, `decide`). La synthèse QA utilise Groq (`GROQ_API_KEY` optionnelle, envoi des métriques agrégées uniquement — aucune ligne brute) avec repli déterministe automatique (`LLM_PROVIDER=none` pour désactiver tout appel externe).
 
 ## Tests
 

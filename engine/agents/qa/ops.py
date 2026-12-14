@@ -142,7 +142,12 @@ def fairness(pipeline, test_df: pd.DataFrame, contract: DatasetContract, numeric
 # --- 4. dérive des données (Evidently) --------------------------------------------------------
 
 def _load_evidently():
-    """Import tardif d'Evidently (+ shim pour pandas 3 où infer_dtype_from_object a disparu)."""
+    """Import tardif d'Evidently.
+
+    Contournement pandas 3 : Evidently 0.7.23 appelle infer_dtype_from_object
+    (supprimée en pandas 3), remplacée ici par pd.api.types.infer_dtype.
+    Limite connue : la sémantique diffère (chaîne de type pandas vs type Python).
+    """
     import pandas.core.dtypes.common as pd_common
 
     if not hasattr(pd_common, "infer_dtype_from_object"):

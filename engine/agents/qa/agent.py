@@ -73,19 +73,45 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
     # 3. modèle en production (optionnel) et dataset de référence pour la dérive
     prod_meta_key = storage.model_key(dataset_name, "production", "metadata.json")
     prod_model_key = storage.model_key(dataset_name, "production", "model.joblib")
+    same_dataset = None
+    comparison_basis = None
     if storage.exists("models", prod_meta_key, client=client):
         prod_meta = storage.get_json("models", prod_meta_key, client=client)
-        prod_metrics = prod_meta.get("metrics")
         prod_uri = storage.make_uri("models", prod_model_key)
         prod_hash = prod_meta.get("dataset_hash")
+        same_dataset = (prod_hash == dataset_hash) if prod_hash else None
         if prod_hash == dataset_hash:
             ref_df = df
         elif prod_hash:
             ref_df = _load_dataset(dataset_name, prod_hash, client)
         else:
             ref_df = None
+
+        prod_metrics = prod_meta.get("metrics")
+        comparison_basis = "recorded_production_metrics"
+        if storage.exists("models", prod_model_key, client=client):
+            prod_pipeline = training_ops.model_from_bytes(
+                storage.download_bytes("models", prod_model_key, client=client)
+            )
+            prod_num = prod_meta.get("numeric_features", numeric)
+            prod_cat = prod_meta.get("categorical_features", categorical)
+            try:
+                prod_metrics = training_ops.evaluate(prod_pipeline, test_df, contract, prod_num, prod_cat)
+                comparison_basis = "same_test_df"
+            except (KeyError, ValueError, training_ops.TrainingError):
+                pass
     else:
         prod_metrics, prod_uri, ref_df = None, None, None
+
+    non_regression = ops.non_regression(cand_metrics, prod_metrics, contract)
+    if non_regression["has_baseline"]:
+        non_regression["same_dataset"] = same_dataset
+        non_regression["comparison_basis"] = comparison_basis
+        if same_dataset is False:
+            non_regression["note"] = (
+                "dataset_hash différent de la production : modèle prod ré-évalué sur test_df courant, "
+                "recoupement possible entre train prod et test candidat"
+            )
 
     # 4. les 4 contrôles QA et publication du rapport dans reports/<nom>/<run_id>/qa_report.json
     qa_report = {
@@ -97,7 +123,7 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
         "primary_metric": contract.metric_primary,
         "metrics": cand_metrics,
-        "non_regression": ops.non_regression(cand_metrics, prod_metrics, contract),
+        "non_regression": non_regression,
         "robustness": ops.robustness(pipeline, test_df, contract, numeric, categorical, seed=seed),
         "drift": ops.drift(df, ref_df, numeric + categorical),
         "fairness": ops.fairness(pipeline, test_df, contract, numeric, categorical),
