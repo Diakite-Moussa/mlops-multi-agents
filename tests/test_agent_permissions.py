@@ -153,4 +153,60 @@ def test_agent_qa_has_least_privilege():
             try:
                 root.remove_object(bucket, key)
             except Exception:
-                pass            
+                pass
+
+
+@pytest.mark.integration
+def test_agent_release_has_least_privilege():
+    try:
+        agent = storage.get_agent_client("release")
+        list(agent.list_objects("models", prefix="_probe/"))
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    except S3Error as e:
+        if e.code == "InvalidAccessKeyId":
+            pytest.skip("compte agent-release non créé : bash scripts/setup_agent_accounts.sh")
+        raise
+    except Exception as e:
+        pytest.skip(f"MinIO indisponible : {type(e).__name__}")
+
+    root = storage.get_client()
+    storage.ensure_buckets(client=root)
+    u = uuid.uuid4().hex
+    candidate = ("models", f"_selftest/candidates/{u}/model.joblib")
+    qa_report = ("reports", f"_selftest/{u}/qa_report.json")
+    dataset = ("datasets", f"_selftest/{u}.txt")
+    secret = ("raw", f"_selftest/{u}/secret.csv")
+    production = ("models", f"_selftest/production/{u}.txt")
+    release_report = ("reports", f"_selftest/{u}/release_report.json")
+    evil_candidate = ("models", f"_selftest/candidates/{u}/evil.txt")
+    to_clean = [candidate, qa_report, dataset, secret, production, release_report]
+    try:
+        for bucket, key in (candidate, qa_report, dataset, secret):
+            storage.upload_bytes(bucket, key, b"x", client=root)
+
+        # autorisé : lire le candidat et le rapport QA ; promouvoir et publier son rapport
+        for bucket, key in (candidate, qa_report):
+            assert storage.download_bytes(bucket, key, client=agent) == b"x"
+        storage.upload_bytes(*production, b"modele", client=agent)
+        storage.upload_bytes(*release_report, b"{}", client=agent)
+
+        # interdit : lire les datasets et les données brutes
+        for bucket, key in (dataset, secret):
+            with pytest.raises(S3Error) as e:
+                storage.download_bytes(bucket, key, client=agent)
+            assert e.value.code == "AccessDenied", (bucket, key)
+
+        # interdit : écrire ailleurs que production/ et son rapport
+        for bucket, key in (evil_candidate, dataset, secret, qa_report,
+                            ("mlflow", f"_selftest/{u}.txt")):
+            with pytest.raises(S3Error) as e:
+                storage.upload_bytes(bucket, key, b"interdit", client=agent)
+            assert e.value.code == "AccessDenied", (bucket, key)
+            to_clean.append((bucket, key))
+    finally:
+        for bucket, key in to_clean:
+            try:
+                root.remove_object(bucket, key)
+            except Exception:
+                pass
