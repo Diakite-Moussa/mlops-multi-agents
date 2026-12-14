@@ -1,0 +1,48 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListerLesModeles",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::models"
+      ]
+    },
+    {
+      "Sid": "ResoudreLaRegionDuBucketReports",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::reports"
+      ]
+    },
+    {
+      "Sid": "LireCandidatsProductionEtRapportQA",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::models/*",
+        "arn:aws:s3:::reports/*/*/qa_report.json"
+      ]
+    },
+    {
+      "Sid": "PromouvoirEtRapporter",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::models/*/production/*",
+        "arn:aws:s3:::reports/*/*/release_report.json"
+      ]
+    }
+  ]
+}
