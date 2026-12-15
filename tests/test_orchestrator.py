@@ -177,3 +177,69 @@ def test_pipeline_blocks_when_tests_failed():
     assert out["status"] == "rejected_by_gate"
     assert out["gate_decision"]["passed"] is False
     assert any("tests_must_pass" in r for r in out["gate_decision"]["reasons"])
+
+
+def test_pipeline_chains_approval_to_release_when_enabled(tmp_path):
+    client, tracker = FakeClient(), FakeTracker()
+    _deposit(client)
+    db = tmp_path / "checkpoints.db"
+    released = []
+
+    def fake_release(dataset_name, run_id, *, approval=None, client=None):
+        assert approval is True
+        released.append((dataset_name, run_id))
+        return {
+            "status": "deployed",
+            "version": "v1",
+            "release_report_uri": f"s3://reports/{dataset_name}/{run_id}/release_report.json",
+            "release_report": {"status": "deployed", "version": "v1"},
+            "decision": {
+                "agent": "release",
+                "action": "deploy_model",
+                "why": "modèle v1 déployé",
+                "inputs": {"approval": True},
+                "outputs": {"version": "v1"},
+            },
+        }
+
+    run_pipeline("clients", run_id="run-e2e", db_path=db, client=client, tracker=tracker, llm_provider=FakeProvider())
+    final = decide("run-e2e", approved=True, comment="Go prod", db_path=db, release_runner=fake_release)
+    assert released == [("clients", "run-e2e")]
+    assert final["status"] == "deployed"
+    assert final["release_version"] == "v1"
+    assert [d["agent"] for d in final["decisions"]] == ["data", "training", "qa", "quality_gate", "human", "release"]
+
+
+def test_pipeline_notifies_when_release_rolls_back(tmp_path):
+    client, tracker = FakeClient(), FakeTracker()
+    _deposit(client)
+    db = tmp_path / "checkpoints.db"
+    notifs = []
+
+    def fake_rollback(dataset_name, run_id, *, approval=None, client=None):
+        return {
+            "status": "rolled_back",
+            "version": "v2",
+            "release_report_uri": f"s3://reports/{dataset_name}/{run_id}/release_report.json",
+            "release_report": {"status": "rolled_back", "rollback_reason": "readinessProbe timeout"},
+            "decision": {
+                "agent": "release",
+                "action": "rollback_model",
+                "why": "rollback automatique effectué",
+                "inputs": {"approval": True},
+                "outputs": {"status": "rolled_back"},
+            },
+        }
+
+    run_pipeline("clients", run_id="run-rb", db_path=db, client=client, tracker=tracker, llm_provider=FakeProvider())
+    final = decide(
+        "run-rb",
+        approved=True,
+        db_path=db,
+        release_runner=fake_rollback,
+        notifier=lambda *args: notifs.append(args) or {"sent": True, "channel": "test"},
+    )
+    assert final["status"] == "failed"
+    assert "readinessProbe timeout" in final["error"]
+    assert len(notifs) == 1
+    assert [d["agent"] for d in final["decisions"]] == ["data", "training", "qa", "quality_gate", "human", "release", "notifier"]

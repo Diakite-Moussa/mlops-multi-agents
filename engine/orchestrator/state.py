@@ -21,6 +21,10 @@ class PipelineState(TypedDict, total=False):
     status: str
     error: str | None
     notification: dict[str, Any] | None
+    release_version: str | None
+    release_status: str | None
+    release_report_uri: str | None
+    release_report: dict[str, Any] | None
 
 
 def make_decision(

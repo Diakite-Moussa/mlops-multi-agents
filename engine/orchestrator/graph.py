@@ -12,6 +12,7 @@ from langgraph.types import Command, interrupt
 from engine import llm, storage
 from engine.agents.data import agent as data_agent
 from engine.agents.qa import agent as qa_agent
+from engine.agents.release import agent as release_agent
 from engine.agents.training import agent as training_agent
 from engine.contract import load_contract_from_storage
 from engine.gate import DEFAULT_GATE_PATH, evaluate_gate, load_gate_config
@@ -46,6 +47,8 @@ def build_graph(
     notifier=notify_failure,
     gate_path: str | Path = DEFAULT_GATE_PATH,
     tests_passed: bool = True,
+    release_runner=None,
+    enable_release: bool = False,
 ):
     def node_data(state: PipelineState) -> dict:
         t0 = time.perf_counter()
@@ -204,6 +207,45 @@ def build_graph(
             ],
         }
 
+    def node_release(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
+        runner = release_runner or release_agent.run
+        try:
+            out = runner(
+                state["dataset_name"],
+                state["run_id"],
+                approval=state.get("approval"),
+                client=client,
+            )
+            status = "deployed" if out.get("status") == "deployed" else "failed"
+            update: dict = {
+                "release_version": out.get("version"),
+                "release_status": out.get("status"),
+                "release_report_uri": out.get("release_report_uri"),
+                "release_report": out.get("release_report"),
+                "status": status,
+                "decisions": [_with_duration(out["decision"], t0)],
+            }
+            if status == "failed":
+                reason = (out.get("release_report") or {}).get("rollback_reason") or "rollback effectué"
+                update["error"] = f"release: {reason}"
+            return update
+        except Exception as exc:
+            msg = f"release: {exc}"
+            return {
+                "status": "failed",
+                "error": msg,
+                "decisions": [
+                    make_decision(
+                        "release",
+                        "fail",
+                        msg,
+                        {"run_id": state["run_id"]},
+                        duration_s=_elapsed(t0),
+                    )
+                ],
+            }
+
     def node_notify_failure(state: PipelineState) -> dict:
         t0 = time.perf_counter()
         notif = notifier(state["run_id"], state["dataset_name"], state.get("error") or "erreur inconnue")
@@ -220,6 +262,8 @@ def build_graph(
             ],
         }
 
+    should_release = bool(enable_release or release_runner is not None)
+
     def route_after_agent(next_node: str):
         return lambda s: "notify_failure" if s.get("status") == "failed" else next_node
 
@@ -229,6 +273,13 @@ def build_graph(
             return "notify_failure"
         if status == "awaiting_approval":
             return "human_approval"
+        if status == "approved" and should_release:
+            return "release"
+        return END
+
+    def route_after_approval(state: PipelineState) -> str:
+        if state.get("status") == "approved" and should_release:
+            return "release"
         return END
 
     graph = StateGraph(PipelineState)
@@ -237,14 +288,20 @@ def build_graph(
     graph.add_node("qa", node_qa)
     graph.add_node("quality_gate", node_quality_gate)
     graph.add_node("human_approval", node_human_approval)
+    graph.add_node("release", node_release)
     graph.add_node("notify_failure", node_notify_failure)
 
     graph.add_edge(START, "data")
     graph.add_conditional_edges("data", route_after_agent("training"), {"training": "training", "notify_failure": "notify_failure"})
     graph.add_conditional_edges("training", route_after_agent("qa"), {"qa": "qa", "notify_failure": "notify_failure"})
     graph.add_conditional_edges("qa", route_after_agent("quality_gate"), {"quality_gate": "quality_gate", "notify_failure": "notify_failure"})
-    graph.add_conditional_edges("quality_gate", route_after_gate, {"human_approval": "human_approval", "notify_failure": "notify_failure", END: END})
-    graph.add_edge("human_approval", END)
+    graph.add_conditional_edges(
+        "quality_gate",
+        route_after_gate,
+        {"human_approval": "human_approval", "release": "release", "notify_failure": "notify_failure", END: END},
+    )
+    graph.add_conditional_edges("human_approval", route_after_approval, {"release": "release", END: END})
+    graph.add_conditional_edges("release", route_after_agent(END), {END: END, "notify_failure": "notify_failure"})
     graph.add_edge("notify_failure", END)
 
     return graph.compile(checkpointer=checkpointer)

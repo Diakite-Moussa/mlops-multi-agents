@@ -320,4 +320,6 @@ def create_app(
     return api
 
 
-app = create_app()
+app = create_app(
+    graph_kwargs={"enable_release": os.getenv("AUTO_RELEASE", "false").lower() in ("1", "true", "yes")}
+)
