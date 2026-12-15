@@ -5,6 +5,7 @@ from engine import storage
 from engine.agents.qa import ops as qa_ops
 from experiments.analyze import analyze_file
 from experiments.classic_pipeline import run_equivalent, run_naive
+from experiments import datasets as exp_datasets
 from experiments.datasets import (
     clear_production,
     load_local_dataset,
@@ -111,3 +112,17 @@ def test_benchmark_and_analysis_end_to_end(tmp_path):
     assert len(analysis["figures"]) == 3
     for fig in analysis["figures"]:
         assert (tmp_path / "figures" / fig.split("figures")[-1].lstrip("/\\")).exists()
+
+
+def test_california_housing_fallback_works_without_local_data_or_network(tmp_path, monkeypatch):
+    monkeypatch.setattr(exp_datasets, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(exp_datasets, "fetch_california_housing", lambda **_kw: (_ for _ in ()).throw(OSError("offline")))
+
+    df, contract = load_local_dataset("california-housing")
+    base = run_equivalent(df, contract)
+    assert base["status"] == "deployed"
+
+    deg_df = inject_scenario(df, contract, "S-dégradé", seed=42)
+    deg = run_equivalent(deg_df, contract, prod_pipeline=base["trained_pipeline"], prod_metrics=base["metrics"], reference_df=df)
+    assert deg["status"] == "rejected_by_gate"
+    assert any("non_regression" in r for r in deg["gate_decision"]["reasons"])
