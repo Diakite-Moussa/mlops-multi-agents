@@ -60,12 +60,16 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "run":
-            _print_summary(
-                run_pipeline(args.dataset, run_id=args.run_id, tests_passed=not args.tests_failed)
-            )
+            state = run_pipeline(args.dataset, run_id=args.run_id, tests_passed=not args.tests_failed)
+            _print_summary(state)
+            if state.get("status") in ("failed", "rejected_by_gate"):
+                sys.exit(1)
         elif args.cmd in ("approve", "reject"):
             deploy = bool(getattr(args, "deploy", False))
-            _print_summary(decide(args.run_id, approved=(args.cmd == "approve"), comment=args.comment, enable_release=deploy))
+            state = decide(args.run_id, approved=(args.cmd == "approve"), comment=args.comment, enable_release=deploy)
+            _print_summary(state)
+            if state.get("status") == "failed":
+                sys.exit(1)
         elif args.cmd == "list":
             for r in list_runs():
                 print(f"{r.get('run_id')}\t{r.get('dataset_name')}\t{r.get('status')}\t{r.get('updated_at')}")

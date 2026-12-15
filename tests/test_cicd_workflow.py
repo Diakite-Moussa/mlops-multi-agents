@@ -58,3 +58,12 @@ def test_secrets_are_strictly_separated_between_agents_and_never_root():
     assert "AGENT_DATA_USER" not in release_env
     assert "AGENT_TRAINING_USER" not in release_env
     assert "AGENT_QA_USER" not in release_env
+
+
+def test_release_job_goes_through_graph_approval_not_direct_call():
+    wf = _load_workflow()
+    raw_release = yaml.safe_dump(wf["jobs"]["release-production"])
+    assert "download-artifact" in raw_release
+    assert "engine.run approve" in raw_release
+    assert "--deploy" in raw_release
+    assert "release.run(" not in raw_release
