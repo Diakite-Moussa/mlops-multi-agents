@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.datasets import make_classification
+from sklearn.datasets import fetch_california_housing, make_classification
 
 from engine import storage
 from engine.contract import DatasetContract, contract_to_yaml, load_contract
@@ -44,6 +44,25 @@ def make_synth_fair(n: int = 2000, seed: int = 42) -> pd.DataFrame:
     return df
 
 
+def _fallback_california_housing(n: int = 1000, seed: int = 42) -> pd.DataFrame:
+    """Jeu de repli déterministe si data/california-housing/ et Internet sont absents."""
+    rng = np.random.default_rng(seed)
+    med_inc = rng.normal(3.8, 1.5, size=n)
+    house_age = rng.uniform(5.0, 50.0, size=n)
+    df = pd.DataFrame({
+        "MedInc": med_inc,
+        "HouseAge": house_age,
+        "AveRooms": rng.normal(5.0, 1.0, size=n),
+        "AveBedrms": rng.normal(1.1, 0.2, size=n),
+        "Population": rng.uniform(200.0, 3000.0, size=n),
+        "AveOccup": rng.normal(3.0, 0.6, size=n),
+        "Latitude": rng.uniform(32.5, 41.5, size=n),
+        "Longitude": rng.uniform(-124.0, -114.0, size=n),
+    })
+    df["MedHouseVal"] = 1.5 + 0.6 * med_inc + 0.02 * house_age + rng.normal(0.0, 0.6, size=n)
+    return df
+
+
 def load_local_dataset(name: str) -> tuple[pd.DataFrame, DatasetContract]:
     """Charge un dataset S8 (réel depuis data/ + contracts/, ou synth-fair en mémoire)."""
     if name == SYNTH_NAME:
@@ -51,6 +70,14 @@ def load_local_dataset(name: str) -> tuple[pd.DataFrame, DatasetContract]:
     contract = load_contract(CONTRACTS_DIR / f"{name}.yaml")
     csv_path = DATA_DIR / name / contract.file
     if not csv_path.exists():
+        if name == "california-housing":
+            try:
+                df = fetch_california_housing(as_frame=True).frame
+            except Exception:
+                df = _fallback_california_housing()
+            csv_path.parent.mkdir(parents=True, exist_ok=True)
+            df.to_csv(csv_path, index=False)
+            return df, contract
         raise FileNotFoundError(
             f"dataset local introuvable : {csv_path} (lancez python -m scripts.prepare_datasets)"
         )

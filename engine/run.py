@@ -49,6 +49,8 @@ def main(argv: list[str] | None = None) -> None:
         p = sub.add_parser(action, help=f"{action} un run en attente")
         p.add_argument("run_id")
         p.add_argument("--comment", default="")
+        if action == "approve":
+            p.add_argument("--deploy", action="store_true", help="Déclencher l'Agent Release après approbation")
 
     sub.add_parser("list", help="Lister les runs enregistrés")
 
@@ -62,7 +64,8 @@ def main(argv: list[str] | None = None) -> None:
                 run_pipeline(args.dataset, run_id=args.run_id, tests_passed=not args.tests_failed)
             )
         elif args.cmd in ("approve", "reject"):
-            _print_summary(decide(args.run_id, approved=(args.cmd == "approve"), comment=args.comment))
+            deploy = bool(getattr(args, "deploy", False))
+            _print_summary(decide(args.run_id, approved=(args.cmd == "approve"), comment=args.comment, enable_release=deploy))
         elif args.cmd == "list":
             for r in list_runs():
                 print(f"{r.get('run_id')}\t{r.get('dataset_name')}\t{r.get('status')}\t{r.get('updated_at')}")
