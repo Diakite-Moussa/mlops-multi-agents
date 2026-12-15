@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{APP_NAME}}
+  namespace: {{NAMESPACE}}
+  labels:
+    app: {{APP_NAME}}
+    dataset: {{DATASET_NAME}}
+    model-version: {{MODEL_VERSION}}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 60
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: {{APP_NAME}}
+  template:
+    metadata:
+      labels:
+        app: {{APP_NAME}}
+        dataset: {{DATASET_NAME}}
+        model-version: {{MODEL_VERSION}}
+      annotations:
+        mlops.mundiapolis.ma/model-version: "{{MODEL_VERSION}}"
+        mlops.mundiapolis.ma/run-id: "{{RUN_ID}}"
+    spec:
+      containers:
+        - name: serving
+          image: {{IMAGE}}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: DATASET_NAME
+              value: "{{DATASET_NAME}}"
+            - name: MODEL_PREFIX
+              value: "production"
+            - name: MINIO_ENDPOINT
+              value: "{{MINIO_ENDPOINT}}"
+            - name: MINIO_SECURE
+              value: "false"
+            - name: MINIO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{SECRET_NAME}}
+                  key: MINIO_USER
+            - name: MINIO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{SECRET_NAME}}
+                  key: MINIO_PASSWORD
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "192Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{APP_NAME}}
+  namespace: {{NAMESPACE}}
+  labels:
+    app: {{APP_NAME}}
+    dataset: {{DATASET_NAME}}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{APP_NAME}}
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000
