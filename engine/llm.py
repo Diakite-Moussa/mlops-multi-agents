@@ -5,6 +5,7 @@ les métriques et décisions du Quality Gate restent 100 % déterministes.
 """
 import json
 import os
+import time
 from typing import Protocol
 
 import httpx
@@ -96,6 +97,7 @@ def summarize_qa(
 ) -> dict:
     """Produit une synthèse lisible par l'humain (LLM avec repli déterministe automatique)."""
     provider = provider if provider is not None else get_provider()
+    t0 = time.perf_counter()
     if provider is not None:
         system = (
             "Tu es un assistant MLOps concis. Résume en français (3 phrases max) les résultats QA "
@@ -111,6 +113,7 @@ def summarize_qa(
                 "provider": out["provider"],
                 "model": out["model"],
                 "fallback": False,
+                "duration_s": round(time.perf_counter() - t0, 6),
                 "usage": out["usage"],
             }
         except Exception as exc:
@@ -124,5 +127,6 @@ def summarize_qa(
         "model": None,
         "fallback": True,
         "fallback_reason": fallback_reason,
+        "duration_s": round(time.perf_counter() - t0, 6),
         "usage": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     }

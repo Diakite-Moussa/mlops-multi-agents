@@ -3,7 +3,9 @@
 Droits (compte agent-training) : lit datasets/ et les contrats de raw/, écrit uniquement
 models/<nom>/candidates/.
 """
+import getpass
 import io
+import os
 import subprocess
 import uuid
 from datetime import datetime, timezone
@@ -22,6 +24,17 @@ def _code_commit() -> str | None:
         return out.stdout.strip() or None
     except Exception:
         return None
+
+
+def _author() -> str:
+    try:
+        out = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, timeout=5)
+        name = out.stdout.strip()
+        if name:
+            return name
+    except Exception:
+        pass
+    return os.getenv("GIT_AUTHOR_NAME") or getpass.getuser() or "unknown"
 
 
 def run(dataset_name: str, dataset_hash: str, run_id: str | None = None, seed: int = ops.SEED,
@@ -64,7 +77,7 @@ def run(dataset_name: str, dataset_hash: str, run_id: str | None = None, seed: i
         "dataset_name": dataset_name, "dataset_hash": dataset_hash,
         "dataset_uri": storage.make_uri("datasets", data_key),
         "run_id": run_id, "mlflow_run_id": mlflow_run_id,
-        "code_commit": _code_commit(),
+        "code_commit": _code_commit(), "author": _author(),
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "metrics": metrics, **info, "libraries": ops.library_versions(),
     }

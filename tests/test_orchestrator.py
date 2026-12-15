@@ -37,12 +37,16 @@ def test_nominal_pipeline_interrupts_then_approves_and_rejects():
     gate_entry = paused["decisions"][-1]
     assert gate_entry["why"] == "gate validé : approbation humaine requise"
     assert gate_entry["outputs"]["llm_summary"] == "OK pour déploiement."
+    assert isinstance(gate_entry["outputs"]["llm_duration_s"], float)
+    assert gate_entry["outputs"]["llm_duration_s"] >= 0
+    assert all(isinstance(d["duration_s"], float) and d["duration_s"] > 0 for d in paused["decisions"])
     assert notifs == []
 
     approved = app.invoke(Command(resume={"approved": True, "comment": "LGTM"}), cfg)
     assert approved["status"] == "approved"
     assert approved["approval"] is True
     assert approved["decisions"][-1]["agent"] == "human"
+    assert approved["decisions"][-1]["duration_s"] is None
 
 
 def test_pipeline_stops_at_gate_when_model_fails_fairness():
@@ -80,6 +84,7 @@ def test_pipeline_fails_and_notifies_on_corrupted_data():
     assert out["status"] == "failed"
     assert len(notifs) == 1 and notifs[0][0] == "run-bad"
     assert [d["agent"] for d in out["decisions"]] == ["data", "notifier"]
+    assert all(isinstance(d["duration_s"], float) and d["duration_s"] >= 0 for d in out["decisions"])
 
 
 def test_sqlite_persistence_resumes_across_invocations(tmp_path):

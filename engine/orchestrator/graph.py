@@ -1,6 +1,7 @@
 """Orchestrateur LangGraph : Data -> Training -> QA -> Quality Gate -> Approbation humaine."""
 import os
 import sqlite3
+import time
 import uuid
 from pathlib import Path
 
@@ -18,6 +19,14 @@ from engine.orchestrator.notify import notify_failure
 from engine.orchestrator.state import PipelineState, make_decision
 
 DEFAULT_DB_PATH = Path("logs/checkpoints.db")
+
+
+def _elapsed(t0: float) -> float:
+    return round(time.perf_counter() - t0, 6)
+
+
+def _with_duration(decision: dict, t0: float) -> dict:
+    return {**decision, "duration_s": _elapsed(t0)}
 
 
 def open_sqlite_checkpointer(db_path: str | Path | None = None) -> tuple[SqliteSaver, sqlite3.Connection]:
@@ -39,11 +48,12 @@ def build_graph(
     tests_passed: bool = True,
 ):
     def node_data(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
         try:
             out = data_agent.run(state["dataset_name"], client=client)
             return {
                 "dataset_hash": out["dataset_hash"],
-                "decisions": [out["decision"]],
+                "decisions": [_with_duration(out["decision"], t0)],
                 "status": "data_done",
             }
         except Exception as exc:
@@ -51,10 +61,13 @@ def build_graph(
             return {
                 "status": "failed",
                 "error": msg,
-                "decisions": [make_decision("data", "fail", msg, {"dataset_name": state["dataset_name"]})],
+                "decisions": [
+                    make_decision("data", "fail", msg, {"dataset_name": state["dataset_name"]}, duration_s=_elapsed(t0))
+                ],
             }
 
     def node_training(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
         try:
             out = training_agent.run(
                 state["dataset_name"],
@@ -67,7 +80,7 @@ def build_graph(
                 "mlflow_run_id": out["mlflow_run_id"],
                 "model_uri": out["model_uri"],
                 "metrics": out["metrics"],
-                "decisions": [out["decision"]],
+                "decisions": [_with_duration(out["decision"], t0)],
                 "status": "training_done",
             }
         except Exception as exc:
@@ -75,10 +88,19 @@ def build_graph(
             return {
                 "status": "failed",
                 "error": msg,
-                "decisions": [make_decision("training", "fail", msg, {"dataset_hash": state.get("dataset_hash")})],
+                "decisions": [
+                    make_decision(
+                        "training",
+                        "fail",
+                        msg,
+                        {"dataset_hash": state.get("dataset_hash")},
+                        duration_s=_elapsed(t0),
+                    )
+                ],
             }
 
     def node_qa(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
         try:
             out = qa_agent.run(
                 state["dataset_name"],
@@ -89,7 +111,7 @@ def build_graph(
             return {
                 "qa_report": out["qa_report"],
                 "qa_report_uri": out["qa_report_uri"],
-                "decisions": [out["decision"]],
+                "decisions": [_with_duration(out["decision"], t0)],
                 "status": "qa_done",
             }
         except Exception as exc:
@@ -97,10 +119,13 @@ def build_graph(
             return {
                 "status": "failed",
                 "error": msg,
-                "decisions": [make_decision("qa", "fail", msg, {"model_uri": state.get("model_uri")})],
+                "decisions": [
+                    make_decision("qa", "fail", msg, {"model_uri": state.get("model_uri")}, duration_s=_elapsed(t0))
+                ],
             }
 
     def node_quality_gate(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
         try:
             contract_client = client or storage.get_agent_client("qa")
             contract = load_contract_from_storage(state["dataset_name"], client=contract_client)
@@ -133,7 +158,9 @@ def build_graph(
                             "passed": gate_decision["passed"],
                             "llm_fallback": summary["fallback"],
                             "llm_summary": summary["summary"],
+                            "llm_duration_s": summary["duration_s"],
                         },
+                        duration_s=_elapsed(t0),
                     )
                 ],
             }
@@ -142,7 +169,7 @@ def build_graph(
             return {
                 "status": "failed",
                 "error": msg,
-                "decisions": [make_decision("quality_gate", "fail", msg)],
+                "decisions": [make_decision("quality_gate", "fail", msg, duration_s=_elapsed(t0))],
             }
 
     def node_human_approval(state: PipelineState) -> dict:
@@ -172,11 +199,13 @@ def build_graph(
                     why,
                     inputs={"run_id": state["run_id"]},
                     outputs={"approval": approved},
+                    duration_s=None,
                 )
             ],
         }
 
     def node_notify_failure(state: PipelineState) -> dict:
+        t0 = time.perf_counter()
         notif = notifier(state["run_id"], state["dataset_name"], state.get("error") or "erreur inconnue")
         return {
             "notification": notif,
@@ -186,6 +215,7 @@ def build_graph(
                     "notify_failure",
                     f"notification ({notif['channel']})",
                     outputs={"sent": notif["sent"]},
+                    duration_s=_elapsed(t0),
                 )
             ],
         }
