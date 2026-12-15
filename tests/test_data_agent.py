@@ -51,6 +51,34 @@ def test_agent_records_a_decision():
     deposit(client, make_df())
     d = agent.run("clients", client=client)["decision"]
     assert d["agent"] == "data" and d["action"] == "create_dataset" and d["outputs"]["dataset_hash"]
+    assert d["outputs"]["quality_summary"] == {
+        "duplicates_removed": 0,
+        "rows_dropped": 0,
+        "max_missing_pct": 0.0,
+        "outlier_columns": 0,
+    }
+
+
+def test_agent_decision_reports_quality_summary_anomalies():
+    client = FakeClient()
+    df = make_df(50)
+    df = pd.concat([df, df.iloc[[0, 1]]], ignore_index=True)       # 2 doublons
+    df.loc[2:11, "age"] = None                                      # 10/52 manquants (~19.23 %)
+    df.loc[12, "age"] = 999                                         # valeur aberrante
+    df.loc[13, "churn"] = None                                      # 1 ligne sans cible perdue
+    deposit(client, df)
+
+    first = agent.run("clients", client=client)
+    qs = first["decision"]["outputs"]["quality_summary"]
+    assert qs["duplicates_removed"] == 2
+    assert qs["rows_dropped"] == 3
+    assert qs["max_missing_pct"] > 15.0
+    assert qs["outlier_columns"] == 1
+
+    # Même en cas de réutilisation, quality_summary reste présent dans la décision
+    second = agent.run("clients", client=client)
+    assert second["reused"] is True
+    assert second["decision"]["outputs"]["quality_summary"] == qs
 
 
 def test_agent_rejects_unusable_data():

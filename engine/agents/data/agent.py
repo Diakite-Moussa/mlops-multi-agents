@@ -29,6 +29,15 @@ def run(dataset_name: str, client=None) -> dict:
     before = ops.quality_report(df, contract)
     clean_df, log = ops.clean(df, contract)
     ops.check_usable(clean_df, contract)          # lève DataError : le graphe s'arrêtera
+    quality_summary = {
+        "duplicates_removed": next(
+            (e["count"] for e in log if e["action"] == "drop_duplicates"),
+            before["duplicates"],
+        ),
+        "rows_dropped": int(before["rows"] - len(clean_df)),
+        "max_missing_pct": max((c["missing_pct"] or 0.0 for c in before["columns"].values()), default=0.0),
+        "outlier_columns": len(before["outliers_iqr"]),
+    }
 
     # 4. versionnement : le dossier porte le hash du CSV propre
     csv_bytes = ops.to_csv_bytes(clean_df)
@@ -66,6 +75,10 @@ def run(dataset_name: str, client=None) -> dict:
             "why": ("même contenu nettoyé déjà versionné" if reused
                     else f"{len(df)} lignes brutes -> {len(clean_df)} après nettoyage"),
             "inputs": {"raw_uri": storage.make_uri("raw", raw_key)},
-            "outputs": {"dataset_uri": dataset_uri, "dataset_hash": digest},
+            "outputs": {
+                "dataset_uri": dataset_uri,
+                "dataset_hash": digest,
+                "quality_summary": quality_summary,
+            },
         },
     }
