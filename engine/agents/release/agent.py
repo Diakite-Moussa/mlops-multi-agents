@@ -31,7 +31,7 @@ class DockerImageBuilder:
         context_dir: str | Path = DEFAULT_DOCKER_CONTEXT,
         push: bool | None = None,
     ):
-        self.repository = repository or os.getenv("SERVING_IMAGE_REPO", "localhost:5000/mlops-serving")
+        self.repository = repository or os.getenv("SERVING_IMAGE_REPO", "localhost:5050/mlops-serving")
         self.dockerfile = Path(dockerfile)
         self.context_dir = Path(context_dir)
         if push is None:
