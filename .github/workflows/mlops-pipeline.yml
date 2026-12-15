@@ -167,7 +167,13 @@ jobs:
           printf "%s" "${RELEASE_KUBECONFIG_B64}" | base64 -d > logs/release.kubeconfig
           chmod 600 logs/release.kubeconfig
 
-      - name: Promote model & deploy to Kubernetes
+      - name: Restore SQLite checkpoint state
+        uses: actions/download-artifact@v4
+        with:
+          name: pipeline-checkpoint-${{ github.run_id }}
+          path: logs
+
+      - name: Approve & promote model to Kubernetes
         env:
           MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
           AGENT_RELEASE_USER: ${{ secrets.AGENT_RELEASE_USER }}
@@ -176,10 +182,11 @@ jobs:
           K8S_SERVING_NAMESPACE: ${{ secrets.K8S_SERVING_NAMESPACE || 'mlops-serving' }}
           K8S_MINIO_ENDPOINT: ${{ secrets.K8S_MINIO_ENDPOINT }}
           RELEASE_KUBECONFIG: logs/release.kubeconfig
-          DATASET_NAME: ${{ inputs.dataset }}
+          CHECKPOINT_DB_PATH: logs/checkpoints.db
           RUN_ID: ${{ needs.run-pipeline.outputs.run_id }}
+          ACTOR: ${{ github.actor }}
         run: |
-          python -c "import os; from engine.agents import release; print(release.run(os.environ['DATASET_NAME'], os.environ['RUN_ID'], approval=True))"
+          python -m engine.run approve "${RUN_ID}" --deploy --comment "Approuvé en CI par ${ACTOR}"
 
       - name: Shred temporary kubeconfig
         if: always()

@@ -13,7 +13,7 @@ from experiments.datasets import (
     promote_to_production,
     synth_contract,
 )
-from experiments.run_benchmark import run_benchmark
+from experiments.run_benchmark import _quality_anomaly_flagged, run_benchmark
 from experiments.scenarios import inject_scenario
 from tests.fakes import FakeClient
 
@@ -46,6 +46,17 @@ def test_corrupted_scenario_surfaces_anomalies_in_equivalent_but_not_naive():
 
     res_naive = run_naive(corrupt, contract)
     assert res_naive["quality_summary"] is None
+
+
+def test_quality_anomaly_criterion_ignores_clean_california_housing():
+    df, contract = load_local_dataset("california-housing")
+    clean_qs = run_equivalent(df, contract)["quality_summary"]
+    assert clean_qs["outlier_columns"] > 0
+    assert _quality_anomaly_flagged(clean_qs, clean_qs) is False
+    assert _quality_anomaly_flagged(clean_qs) is False
+
+    corrupt_qs = run_equivalent(inject_scenario(df, contract, "S-corrompu", seed=42), contract)["quality_summary"]
+    assert _quality_anomaly_flagged(corrupt_qs, clean_qs) is True
 
 
 def test_degraded_scenario_preserves_test_split_and_triggers_non_regression():

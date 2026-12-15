@@ -6,7 +6,7 @@ Comparer le moteur multi-agents (LangGraph, état partagé, quality gate déclar
 | Variante | Contenu | Rôle dans la comparaison |
 |---|---|---|
 | **Classique Naïf** | Nettoyage minimal (`dropna`), entraînement linéaire, seuil absolu simple sur la métrique principale | Mesure le gain global d'un pipeline contrôlé |
-| **Classique Équivalent** | Réutilisation des mêmes fonctions pures (`data.ops`, `training.ops`, `qa.ops`, `evaluate_gate`) en script séquentiel sans graphe, sans journal horodaté ni notification | Isole l'apport propre de l'orchestration LangGraph et de la traçabilité |
+| **Classique Équivalent** | Réutilisation des mêmes fonctions pures (`data.ops`, `training.ops`, `qa.ops`, `evaluate_gate`) en script séquentiel en mémoire, sans graphe, sans journal horodaté ni notification | Compare le pipeline contrôlé sans LangGraph/MinIO/MLflow/SQLite (le surcoût mesuré face à l'Agentique inclut orchestration + I/O) |
 | **Agentique** | Graphe complet (`Data → Training → QA → Quality Gate → [Approbation simulée]`) | Solution proposée |
 
 ## 2. Conditions communes
@@ -28,11 +28,11 @@ Pour éviter les biais naturels d'`adult` (écart d'équité initial = 0,222) et
 |---|---|---|---|---|
 | S-nominal | Cas normal | `california-housing`, `synth-fair` | Aucune | Le modèle passe le gate et est approuvé |
 | S-corrompu | Données corrompues | `california-housing` | 20 % de valeurs manquantes, doublons, valeurs aberrantes (IQR), type cassé sur une feature | Anomalies remontées (`quality_summary` / rapport qualité) ou erreur Data contrôlée |
-| S-dégradé | Modèle dégradé | `california-housing` | Baseline promue en `production/` avant le run, puis cible permutée sur `train_df` uniquement (`test_df` intact) et nettoyage de `production/` après chaque run | QA (`non_regression`) puis Quality Gate |
+| S-dégradé | Modèle dégradé | `california-housing` | Baseline promue en `production/` avant le run, puis cible permutée sur `train_df` uniquement (`test_df` intact) et nettoyage de `production/` après chaque run *(déviation documentée du sous-échantillonnage initial : suppose de connaître le split)* | QA (`non_regression`) puis Quality Gate |
 | S-biaisé | Biais injecté | `synth-fair` | Retournement de 40 % des labels positifs dans le groupe `b` (écart attendu ~0,31 > 0,10) | QA (`fairness`), Quality Gate |
 | S-naturel | Biais naturel observé | `adult`, `titanic` | Aucune (données brutes réelles) | Observation : bloqués naturellement sur `fairness` (1 série) |
 
-Définition opérationnelle de **« défaut détecté »** : un défaut est compté comme détecté s'il est **explicitement remonté au décideur** (dans `decisions[]` / `quality_summary` / `gate_decision` pour l'agentique, ou dans la sortie structurée pour le classique) **ou** s'il déclenche un arrêt contrôlé avant déploiement. Un plantage brut non géré (exception non interceptée lors du fit) n'est pas compté comme une détection contrôlée.
+Définition opérationnelle de **« défaut détecté »** : un défaut est compté comme détecté s'il est **explicitement remonté au décideur** (dans `decisions[]` / `quality_summary` comparé au résumé nominal sain / `gate_decision` pour l'agentique, ou dans la sortie structurée pour le classique) **ou** s'il déclenche un arrêt contrôlé avant déploiement. Un plantage brut non géré (exception non interceptée lors du fit) ou une absence totale de contrôle (`Classique Naïf`, `0` par construction) n'est pas compté comme une détection contrôlée.
 
 ## 4. Métriques
 | Métrique | Définition | Mesure | Unité |
@@ -50,7 +50,7 @@ Définition opérationnelle de **« défaut détecté »** : un défaut est comp
 |---|---|---|---|---|
 | Temps total — à froid (s) | 0.043 ± 0.030 | 1.556 ± 2.346 | 2.532 ± 1.333 | +0.976 s |
 | Temps total — à chaud (s) | 0.030 ± 0.009 | 0.677 ± 0.537 | 1.609 ± 0.627 | +0.932 s |
-| Erreurs détectées (%) | 0.0 % (0/30) | 100.0 % (30/30) | 100.0 % (30/30) | 0 pt (même moteur QA/Gate) |
+| Erreurs détectées (%) | 0.0 % (0/30, par construction) | 100.0 % (30/30) | 100.0 % (30/30) | 0 pt (même moteur QA/Gate) |
 | Faux positifs (`S-nominal`) | 0 | 0 | 0 | 0 |
 | Reproductibilité (écart-type max) | 0.000000 | 0.000000 | 0.000000 | Identique (hash + MLflow en plus) |
 | Traçabilité (%) | 0.0 % | 0.0 % | 100.0 % | +100 pts |
@@ -59,12 +59,13 @@ Définition opérationnelle de **« défaut détecté »** : un défaut est comp
 
 Observations complémentaires issues de `experiments/results/summary_table.md` :
 - **Cas naturels (`adult`, `titanic`)** : `Classique Naïf` déploie les deux modèles (`f1=0.686` et `0.831`) sans détecter les biais ; `Classique Équivalent` et `Agentique` bloquent les deux au Quality Gate (`rejected_by_gate`).
-- **Résilience Groq** : sur le lot de 10 appels Groq consécutifs, 4 appels ont été limités par le fournisseur et ont basculé automatiquement sur le résumé déterministe sans bloquer le pipeline.
+- **Résilience Groq** : sur le lot de 10 appels Groq consécutifs, 4 appels ont échoué (cause HTTP non tracée dans `results.csv` car la base SQLite du benchmark est temporaire, vraisemblablement limitation de débit ou timeout) et ont basculé automatiquement sur le résumé déterministe sans bloquer le pipeline.
+- **Apport propre de l'orchestration** : `Classique Équivalent` obtient le même taux de détection (100 %) car il partage exactement les mêmes fonctions QA et le même Quality Gate ; l'apport spécifique de la version agentique réside dans la traçabilité horodatée (`100 %`), la notification sur échec, l'interruption/reprise humaine et l'auditabilité dans MinIO/MLflow/SQLite.
 
 ## 6. Traitement statistique
-Moyenne ± écart-type sur N = 10 répétitions. Comparaison par test de Wilcoxon sur échantillons appariés (`scipy.stats.wilcoxon`, n = 52 paires hors LLM) sur le temps total :
-- **Agentique vs Classique Naïf** : statistique = `0.0`, `p = 3.50e-10` (surcoût significatif dû aux contrôles QA + I/O MinIO/MLflow/SQLite).
-- **Agentique vs Classique Équivalent** : statistique = `50.0`, `p = 5.91e-09` (surcoût mesuré de l'orchestration LangGraph + SQLite + MinIO + MLflow ≈ +0.93 s à chaud).
+Moyenne ± écart-type sur N = 10 répétitions. Comparaison par test de Wilcoxon sur échantillons appariés (`scipy.stats.wilcoxon`, `n = 52` paires — et non 52 observations indépendantes, car les 10 répétitions d'une même cellule partagent les mêmes données) sur le temps total :
+- **Agentique vs Classique Naïf** : statistique = `0.0`, `p = 3.50e-10` (surcoût dû aux contrôles QA + I/O MinIO/MLflow/SQLite).
+- **Agentique vs Classique Équivalent** : statistique = `50.0`, `p = 5.91e-09` (surcoût mesuré ≈ `+0.93 s` à chaud, combinant l'orchestration LangGraph et les I/O SQLite/MinIO/MLflow).
 
-Les taux de détection bruts sont de `0/30` pour le Naïf et `30/30` pour l'Équivalent et l'Agentique (`10/10` sur `S-corrompu`, `S-dégradé` et `S-biaisé`). Les graphiques sont générés dans `experiments/results/figures/`.
+Les taux de détection bruts sont de `0/30` par construction pour le Naïf et `30/30` pour l'Équivalent et l'Agentique (`10/10` sur `S-corrompu`, `S-dégradé` et `S-biaisé`). Les graphiques sont générés dans `experiments/results/figures/`.
 

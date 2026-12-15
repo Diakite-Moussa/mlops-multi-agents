@@ -143,9 +143,14 @@ AUTO_RELEASE=true uvicorn ui.app:app --port 8501
 ### 9. Comparaison agentique vs classique & dataset surprise (S8 / S9)
 
 ```bash
-python -m experiments.run_benchmark     # campagne N=10 + figures dans experiments/results/
+python -m experiments.run_benchmark --storage minio --repetitions 10 --groq-runs 10
+python -m experiments.analyze
 python -m scripts.prepare_surprise_wine # dépose le dataset multi-classe surprise wine dans raw/
 ```
+
+### 10. CI/CD GitHub Actions (S6)
+
+Le workflow `.github/workflows/mlops-pipeline.yml` exécute le lint (`ruff`), la validation des contrats et `pytest -m "not integration"` sur `ubuntu-latest`. Les jobs `workflow_dispatch` (`run-pipeline` sur l'environnement GitHub `staging` et `release-production` sur l'environnement `production` avec approbation requise et secrets séparés) nécessitent un runner auto-hébergé ou un tunnel exposant MinIO, MLflow et Minikube.
 
 ## Tests
 
@@ -161,7 +166,7 @@ engine/        moteur générique (contrat, stockage, agents, gate, orchestrateu
 contracts/     contrats YAML des datasets et configuration du Quality Gate (`gate.yaml`)
 scripts/       outils en ligne de commande
 tests/         tests unitaires et d'intégration
-infra/         docker-compose, Dockerfiles (MinIO, MLflow)
+infra/         docker-compose, Dockerfiles (MinIO, mc, MLflow)
 docs/          protocole de comparaison (metrics.md)
 serving/       service de prédiction FastAPI générique et Dockerfile unique
 k8s/           manifestes Kubernetes par dataset, namespace et RBAC

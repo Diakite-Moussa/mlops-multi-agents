@@ -108,3 +108,30 @@ def test_cli_unknown_run_exits_with_error(tmp_path, monkeypatch, capsys):
         cli.main(["show", "inconnu"])
     assert exc.value.code == 1
     assert "erreur" in capsys.readouterr().err
+
+
+def test_cli_run_exits_nonzero_when_rejected_or_failed(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        cli,
+        "run_pipeline",
+        lambda *a, **kw: {"run_id": "r1", "status": "rejected_by_gate", "decisions": []},
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["run", "adult"])
+    assert exc.value.code == 1
+
+    monkeypatch.setattr(
+        cli,
+        "run_pipeline",
+        lambda *a, **kw: {"run_id": "r2", "status": "failed", "error": "boom", "decisions": []},
+    )
+    with pytest.raises(SystemExit) as exc2:
+        cli.main(["run", "adult"])
+    assert exc2.value.code == 1
+
+    monkeypatch.setattr(
+        cli,
+        "run_pipeline",
+        lambda *a, **kw: {"run_id": "r3", "status": "awaiting_approval", "decisions": []},
+    )
+    cli.main(["run", "california-housing"])

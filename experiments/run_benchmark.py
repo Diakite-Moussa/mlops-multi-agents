@@ -89,20 +89,32 @@ def _traceability_pct(decisions: list[dict[str, Any]]) -> float:
     return round(100.0 * complete / len(decisions), 2)
 
 
-def _quality_anomaly_flagged(quality_summary: dict | None) -> bool:
+def _quality_anomaly_flagged(
+    quality_summary: dict | None,
+    baseline_quality: dict | None = None,
+) -> bool:
+    """Détecte une anomalie au-delà des valeurs naturelles observées sur le dataset sain."""
     if not quality_summary:
         return False
+    base = baseline_quality or {}
+    base_outliers = base.get("outlier_columns", 0)
     return (
-        quality_summary.get("duplicates_removed", 0) > 0
-        or quality_summary.get("rows_dropped", 0) > 0
-        or quality_summary.get("max_missing_pct", 0.0) >= 10.0
-        or quality_summary.get("outlier_columns", 0) > 0
+        quality_summary.get("duplicates_removed", 0) > base.get("duplicates_removed", 0)
+        or quality_summary.get("rows_dropped", 0) > base.get("rows_dropped", 0)
+        or quality_summary.get("max_missing_pct", 0.0) >= max(10.0, base.get("max_missing_pct", 0.0) + 5.0)
+        or (baseline_quality is not None and quality_summary.get("outlier_columns", 0) > base_outliers)
     )
 
 
-def _detect_issue(scenario: str, status: str, quality_summary: dict | None, gate_decision: dict | None) -> bool:
+def _detect_issue(
+    scenario: str,
+    status: str,
+    quality_summary: dict | None,
+    gate_decision: dict | None,
+    baseline_quality: dict | None = None,
+) -> bool:
     if scenario == "S-corrompu":
-        return status == "failed" or _quality_anomaly_flagged(quality_summary)
+        return status == "failed" or _quality_anomaly_flagged(quality_summary, baseline_quality)
     if scenario in ("S-dégradé", "S-biaisé", "S-naturel"):
         return status == "rejected_by_gate" or bool(gate_decision and not gate_decision["passed"])
     return False
@@ -205,6 +217,7 @@ def run_benchmark(
         # 1. Scénarios contrôlés
         for dataset_name, scenario in CONTROLLED_PLAN:
             base_df, contract = load_local_dataset(dataset_name)
+            baseline_quality = run_equivalent(base_df, contract).get("quality_summary")
             # Client réutilisé entre rep=0 (cold) et rep>=1 (warm) pour S-nominal / S-corrompu / S-biaisé
             agentic_client, agentic_tracker = _make_client_and_tracker(storage_mode)
 
@@ -282,7 +295,11 @@ def run_benchmark(
                     "primary_metric": contract.metric_primary,
                     "primary_value": res_eq["primary_value"],
                     "issue_detected": _detect_issue(
-                        scenario, res_eq["status"], res_eq["quality_summary"], res_eq["gate_decision"]
+                        scenario,
+                        res_eq["status"],
+                        res_eq["quality_summary"],
+                        res_eq["gate_decision"],
+                        baseline_quality,
                     ),
                     "false_positive": scenario == "S-nominal" and res_eq["status"] != "deployed",
                     "traceability_pct": 0.0,
@@ -321,7 +338,11 @@ def run_benchmark(
                     "primary_metric": contract.metric_primary,
                     "primary_value": res_ag["primary_value"],
                     "issue_detected": _detect_issue(
-                        scenario, res_ag["status"], res_ag["quality_summary"], res_ag["gate_decision"]
+                        scenario,
+                        res_ag["status"],
+                        res_ag["quality_summary"],
+                        res_ag["gate_decision"],
+                        baseline_quality,
                     ),
                     "false_positive": scenario == "S-nominal" and res_ag["status"] != "approved",
                     "traceability_pct": res_ag["traceability_pct"],
