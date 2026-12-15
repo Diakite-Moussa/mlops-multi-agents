@@ -75,6 +75,7 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
     prod_model_key = storage.model_key(dataset_name, "production", "model.joblib")
     same_dataset = None
     comparison_basis = None
+    prod_hash = None
     if storage.exists("models", prod_meta_key, client=client):
         prod_meta = storage.get_json("models", prod_meta_key, client=client)
         prod_uri = storage.make_uri("models", prod_model_key)
@@ -82,7 +83,7 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
         same_dataset = (prod_hash == dataset_hash) if prod_hash else None
         if prod_hash == dataset_hash:
             ref_df = df
-        elif prod_hash:
+        elif prod_hash and storage.exists("datasets", storage.dataset_key(dataset_name, prod_hash), client=client):
             ref_df = _load_dataset(dataset_name, prod_hash, client)
         else:
             ref_df = None
@@ -113,6 +114,10 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
                 "recoupement possible entre train prod et test candidat"
             )
 
+    drift_report = ops.drift(df, ref_df, numeric + categorical)
+    if ref_df is None and prod_uri is not None and prod_hash:
+        drift_report["reason"] = f"dataset de référence de la production introuvable : {prod_hash}"
+
     # 4. les 4 contrôles QA et publication du rapport dans reports/<nom>/<run_id>/qa_report.json
     qa_report = {
         "dataset_name": dataset_name,
@@ -125,7 +130,7 @@ def run(dataset_name: str, dataset_hash: str, run_id: str, client=None) -> dict:
         "metrics": cand_metrics,
         "non_regression": non_regression,
         "robustness": ops.robustness(pipeline, test_df, contract, numeric, categorical, seed=seed),
-        "drift": ops.drift(df, ref_df, numeric + categorical),
+        "drift": drift_report,
         "fairness": ops.fairness(pipeline, test_df, contract, numeric, categorical),
     }
 

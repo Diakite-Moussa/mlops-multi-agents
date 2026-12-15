@@ -171,3 +171,23 @@ def test_agent_works_on_a_surprise_regression_dataset():
     assert report["robustness"]["skipped"] is False
     assert report["non_regression"]["candidate_value"] == report["metrics"]["rmse"]
     json.dumps(report, allow_nan=False)
+
+
+def test_agent_skips_drift_when_production_dataset_is_missing():
+    client = FakeClient()
+    h1 = prepare(client, df=make_df(150, seed=0))
+    training_agent.run("clients", h1, run_id="r1", client=client, tracker=FakeTracker())
+    _promote_to_production(client, "clients", "r1")
+
+    # Simule la disparition du dataset de référence en production
+    client.store.pop(("datasets", storage.dataset_key("clients", h1)), None)
+
+    h2 = prepare(client, df=make_df(150, seed=1))
+    training_agent.run("clients", h2, run_id="r2", client=client, tracker=FakeTracker())
+    report = agent.run("clients", h2, run_id="r2", client=client)["qa_report"]
+
+    assert report["non_regression"]["has_baseline"] is True
+    assert report["drift"]["skipped"] is True
+    assert "introuvable" in report["drift"]["reason"]
+    json.dumps(report, allow_nan=False)
+
