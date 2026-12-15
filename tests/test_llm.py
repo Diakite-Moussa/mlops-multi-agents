@@ -25,6 +25,7 @@ def test_summarize_uses_provider_and_tracks_tokens():
     assert res["fallback"] is False
     assert res["summary"] == "Candidat sain."
     assert res["usage"]["total_tokens"] == 70
+    assert isinstance(res["duration_s"], float) and res["duration_s"] >= 0
 
 
 def test_summarize_falls_back_when_provider_fails_or_no_key(monkeypatch):

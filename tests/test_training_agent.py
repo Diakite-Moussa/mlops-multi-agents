@@ -45,6 +45,7 @@ def test_agent_writes_candidate_and_logs_to_mlflow():
         "clients/candidates/r1/metadata.json", "clients/candidates/r1/model.joblib"]
     meta = storage.get_json("models", "clients/candidates/r1/metadata.json", client=client)
     assert meta["dataset_hash"] == h and meta["seed"] == ops.SEED and meta["mlflow_run_id"] == "mlflow-1"
+    assert isinstance(meta["author"], str) and meta["author"].strip() != ""
     assert meta["metrics"] == out["metrics"]
     assert len(tracker.calls) == 1 and tracker.calls[0]["params"]["seed"] == ops.SEED
     assert out["decision"]["agent"] == "training"

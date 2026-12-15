@@ -29,6 +29,7 @@ def make_decision(
     why: str,
     inputs: dict[str, Any] | None = None,
     outputs: dict[str, Any] | None = None,
+    duration_s: float | None = None,
 ) -> dict[str, Any]:
     return {
         "agent": agent,
@@ -37,4 +38,5 @@ def make_decision(
         "why": why,
         "inputs": inputs or {},
         "outputs": outputs or {},
+        "duration_s": duration_s,
     }
