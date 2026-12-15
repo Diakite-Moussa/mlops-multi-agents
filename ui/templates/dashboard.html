@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MLOps Pipeline</title>
+  <style>
+    :root {
+      --canvas: #fafafa;
+      --surface: #ffffff;
+      --subtle: #f4f4f5;
+      --border: #e4e4e7;
+      --text: #18181b;
+      --muted: #71717a;
+      --faint: #a1a1aa;
+
+      --c-done: #10b981;
+      --c-done-bg: #ecfdf5;
+      --c-run: #4f46e5;
+      --c-run-bg: #eef2ff;
+      --c-wait: #d97706;
+      --c-wait-bg: #fffbeb;
+      --c-err: #dc2626;
+      --c-err-bg: #fef2f2;
+      --c-ready: #2563eb;
+      --c-ready-bg: #eff6ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text);
+      background: var(--surface);
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .is-hidden { display: none !important; }
+
+    /* Top Bar */
+    .topbar {
+      height: 48px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+    }
+    .app-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .ext-link {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      transition: color 0.15s, background 0.15s;
+    }
+    .ext-link:hover { color: var(--text); background: var(--subtle); }
+
+    /* Layout */
+    .workspace {
+      display: grid;
+      grid-template-columns: 224px 1fr 336px;
+      height: calc(100vh - 48px);
+    }
+
+    /* Left Runs List */
+    .sidebar {
+      border-right: 1px solid var(--border);
+      padding: 14px 10px;
+      overflow-y: auto;
+      background: var(--surface);
+    }
+    .label-xs {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--faint);
+      padding: 0 8px 10px;
+    }
+    .run-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-decoration: none;
+      color: var(--text);
+      margin-bottom: 2px;
+      font-size: 12.5px;
+    }
+    .run-item:hover { background: #f8f8fa; }
+    .run-item.active { background: var(--subtle); font-weight: 500; }
+    .run-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .run-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .run-id { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: var(--faint); }
+    .empty-note { padding: 8px; font-size: 12px; color: var(--faint); }
+
+    /* Status Dots */
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #d4d4d8; }
+    .dot-running, .dot-data_done, .dot-training_done, .dot-qa_done {
+      background: var(--c-run);
+      animation: pulse 1s infinite;
+    }
+    .dot-awaiting_approval, .dot-waiting {
+      background: var(--c-wait);
+      animation: pulse 1.3s infinite;
+    }
+    .dot-approved, .dot-deployed, .dot-done { background: var(--c-done); }
+    .dot-rejected_by_gate, .dot-rejected_by_human, .dot-failed, .dot-rejected { background: var(--c-err); }
+    .dot-ready { background: var(--c-ready); }
+
+    /* Center Dotted Canvas */
+    .canvas {
+      background-color: var(--canvas);
+      background-image: radial-gradient(#dcdce2 1px, transparent 1px);
+      background-size: 20px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow-y: auto;
+      padding: 32px 20px;
+    }
+    .pipeline { display: flex; flex-direction: column; align-items: center; }
+
+    /* Minimal Pipeline Node */
+    .p-node {
+      width: 248px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: relative;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+      transition: border-color 0.2s, box-shadow 0.2s, opacity 0.2s;
+    }
+    .p-node-left { display: flex; align-items: center; gap: 10px; }
+    .p-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--subtle);
+      color: var(--faint);
+      flex-shrink: 0;
+      transition: background 0.2s, color 0.2s;
+    }
+    .p-name { font-size: 13px; font-weight: 500; color: var(--text); }
+    .p-status {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+
+    /* Semantic Node Colors by Status Only */
+    .p-node[data-state="pending"],
+    .p-node[data-state="skipped"] { opacity: 0.55; }
+
+    .p-node[data-state="done"] { border-color: #bbf7d0; }
+    .p-node[data-state="done"] .p-icon { background: var(--c-done-bg); color: var(--c-done); }
+    .p-node[data-state="done"] .p-status { background: var(--c-done-bg); color: #047857; }
+
+    .p-node[data-state="running"] {
+      border-color: var(--c-run);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+    }
+    .p-node[data-state="running"] .p-icon { background: var(--c-run-bg); color: var(--c-run); }
+    .p-node[data-state="running"] .p-status { background: var(--c-run-bg); color: var(--c-run); }
+
+    .p-node[data-state="waiting"] {
+      border-color: #fbbf24;
+      box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12);
+    }
+    .p-node[data-state="waiting"] .p-icon { background: var(--c-wait-bg); color: var(--c-wait); }
+    .p-node[data-state="waiting"] .p-status { background: var(--c-wait-bg); color: var(--c-wait); }
+
+    .p-node[data-state="ready"] { border-color: #bfdbfe; }
+    .p-node[data-state="ready"] .p-icon { background: var(--c-ready-bg); color: var(--c-ready); }
+    .p-node[data-state="ready"] .p-status { background: var(--c-ready-bg); color: var(--c-ready); }
+
+    .p-node[data-state="failed"],
+    .p-node[data-state="rejected"] { border-color: #fca5a5; }
+    .p-node[data-state="failed"] .p-icon,
+    .p-node[data-state="rejected"] .p-icon { background: var(--c-err-bg); color: var(--c-err); }
+    .p-node[data-state="failed"] .p-status,
+    .p-node[data-state="rejected"] .p-status { background: var(--c-err-bg); color: var(--c-err); }
+
+    /* Connectors */
+    .edge { height: 28px; width: 16px; display: flex; align-items: center; justify-content: center; }
+    .edge-line { stroke: #d4d4d8; stroke-width: 1.75; fill: none; transition: stroke 0.25s; }
+    .edge[data-edge="done"] .edge-line { stroke: var(--c-done); }
+    .edge[data-edge="active"] .edge-line {
+      stroke: var(--c-run);
+      stroke-width: 2;
+      stroke-dasharray: 4 4;
+      animation: flow 0.5s linear infinite;
+    }
+    .edge[data-edge="waiting"] .edge-line { stroke: var(--c-wait); stroke-dasharray: 4 4; }
+    .edge[data-edge="error"] .edge-line { stroke: var(--c-err); }
+
+    /* Right Details Panel */
+    .panel {
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      padding: 18px;
+      overflow-y: auto;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-ds { font-size: 14px; font-weight: 600; }
+    .panel-id { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; color: var(--muted); }
+    .status-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .tag-awaiting_approval { background: var(--c-wait-bg); color: var(--c-wait); }
+    .tag-approved, .tag-deployed { background: var(--c-done-bg); color: #047857; }
+    .tag-running, .tag-data_done, .tag-training_done, .tag-qa_done { background: var(--c-run-bg); color: var(--c-run); }
+    .tag-rejected_by_gate, .tag-rejected_by_human, .tag-failed { background: var(--c-err-bg); color: var(--c-err); }
+
+    .block { margin-bottom: 20px; }
+    .block-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--faint);
+      margin-bottom: 8px;
+    }
+
+    /* Approval Form */
+    .approve-box {
+      padding: 12px;
+      border: 1px solid #fde68a;
+      background: var(--c-wait-bg);
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .approve-input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 12px;
+      background: var(--surface);
+      margin-bottom: 8px;
+      outline: none;
+    }
+    .approve-actions { display: flex; gap: 8px; }
+    .btn-act {
+      flex: 1;
+      height: 32px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn-ok { background: var(--text); color: #fff; }
+    .btn-ok:hover { background: var(--c-done); }
+    .btn-no { background: var(--surface); color: var(--c-err); border-color: #fecaca; }
+    .btn-no:hover { background: var(--c-err-bg); }
+
+    /* Minimal Key-Value & Decisions */
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 5px 0;
+      font-size: 12.5px;
+      border-bottom: 1px solid #f4f4f5;
+    }
+    .kv-k { color: var(--muted); }
+    .kv-v { font-family: ui-monospace, SFMono-Regular, monospace; font-weight: 500; }
+    .kv-v a { color: var(--c-run); text-decoration: none; }
+
+    .note-text { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .dec-row { padding: 7px 0; border-bottom: 1px solid #f4f4f5; font-size: 12px; }
+    .dec-head { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: 2px; }
+    .dec-time { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: var(--faint); }
+    .dec-why { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+
+    .spin { animation: rotate 1s linear infinite; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    @keyframes flow {
+      to { stroke-dashoffset: -16; }
+    }
+    @keyframes rotate {
+      to { transform: rotate(360deg); }
+    }
+    @media (max-width: 960px) {
+      body { overflow: auto; height: auto; }
+      .workspace { grid-template-columns: 1fr; height: auto; }
+    }
+  </style>
+</head>
+<body data-mlflow-url="{{ mlflow_url }}"
+      data-run-id="{{ selected.run_id if selected else '' }}">
+
+  <header class="topbar">
+    <span class="app-title">MLOps Pipeline</span>
+    <a class="ext-link" href="{{ mlflow_url }}" target="_blank" rel="noopener">MLflow ↗</a>
+  </header>
+
+  <div class="workspace">
+    <!-- 1. Executions -->
+    <aside class="sidebar">
+      <div class="label-xs">Runs</div>
+      <div id="runs-list">
+        {% if runs %}
+          {% for r in runs %}
+            <a class="run-item {% if selected and selected.run_id == r.run_id %}active{% endif %}"
+               href="/runs/{{ r.run_id }}">
+              <span class="run-left">
+                <span class="dot dot-{{ r.status }}"></span>
+                <span class="run-name">{{ r.dataset_name }}</span>
+              </span>
+              <span class="run-id">{{ r.run_id[:7] }}</span>
+            </a>
+          {% endfor %}
+        {% else %}
+          <div class="empty-note">Aucune exécution enregistrée.</div>
+        {% endif %}
+      </div>
+    </aside>
+
+    <!-- 2. Realtime Agent-to-Agent Pipeline -->
+    <main class="canvas">
+      {% if not selected %}
+        <span class="empty-note">En attente d'une exécution…</span>
+      {% else %}
+        <div class="pipeline">
+          {% for st in stages %}
+            {% if not loop.first %}
+              <div class="edge" id="edge-{{ st.key }}"
+                   data-edge="{% if st.state == 'running' %}active{% elif st.state == 'waiting' %}waiting{% elif st.state == 'done' %}done{% elif st.state in ('failed', 'rejected') %}error{% else %}idle{% endif %}">
+                <svg width="16" height="28" viewBox="0 0 16 28">
+                  <line class="edge-line" x1="8" y1="0" x2="8" y2="28"></line>
+                </svg>
+              </div>
+            {% endif %}
+
+            <div class="p-node" id="node-{{ st.key }}" data-state="{{ st.state }}">
+              <div class="p-node-left">
+                <span class="p-icon" id="icon-{{ st.key }}">
+                  {% if st.state == 'done' %}
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  {% elif st.state == 'running' %}
+                    <svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+                  {% elif st.state == 'waiting' %}
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
+                  {% elif st.state in ('failed', 'rejected') %}
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  {% else %}
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4"></circle></svg>
+                  {% endif %}
+                </span>
+                <span class="p-name">{{ st.label }}</span>
+              </div>
+
+                <span class="p-status" id="pill-{{ st.key }}">
+                {% if st.state in ('running', 'failed', 'rejected', 'waiting') %}{{ st.state }}
+                {% elif st.duration_s is not none %}{{ "%.2f"|format(st.duration_s) }}s
+                {% else %}{{ st.state }}{% endif %}
+              </span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </main>
+
+    <!-- 3. Details & Approval -->
+    <aside class="panel">
+      {% if selected %}
+        <div class="panel-head">
+          <div>
+            <div class="panel-ds">{{ selected.dataset_name }}</div>
+            <div class="panel-id">{{ selected.run_id }}</div>
+          </div>
+          <span id="run-status-tag" class="status-tag tag-{{ selected.status }}">{{ selected.status }}</span>
+        </div>
+
+        <div id="approval-box" class="approve-box {{ '' if selected.awaiting_approval else 'is-hidden' }}">
+          <form method="post" action="/runs/{{ selected.run_id }}/decide">
+            <input class="approve-input" type="text" name="comment" placeholder="Commentaire (optionnel)">
+            <div class="approve-actions">
+              <button type="submit" name="decision" value="approve" class="btn-act btn-ok">Approuver</button>
+              <button type="submit" name="decision" value="reject" class="btn-act btn-no">Rejeter</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="block">
+          <div class="block-title">Metrics</div>
+          <div id="metrics-list">
+            {% if selected.metrics %}
+              {% for k, v in selected.metrics.items() %}
+                <div class="kv-row"><span class="kv-k">{{ k }}</span><span class="kv-v">{{ v }}</span></div>
+              {% endfor %}
+            {% else %}
+              <div class="note-text">—</div>
+            {% endif %}
+          </div>
+          {% if selected.mlflow_run_id %}
+            <div class="kv-row" id="mlflow-row">
+              <span class="kv-k">MLflow</span>
+              <span class="kv-v"><a href="{{ mlflow_url }}" target="_blank" rel="noopener">{{ selected.mlflow_run_id[:12] }} ↗</a></span>
+            </div>
+          {% else %}
+            <div class="kv-row is-hidden" id="mlflow-row"></div>
+          {% endif %}
+        </div>
+
+        <div class="block {{ '' if selected.qa_summary else 'is-hidden' }}" id="summary-block">
+          <div class="block-title">Summary</div>
+          <div class="note-text" id="summary-text">{{ selected.qa_summary.summary if selected.qa_summary else '' }}</div>
+        </div>
+
+        <div class="block">
+          <div class="block-title">Decisions</div>
+          <div id="decisions-list">
+            {% if selected.decisions %}
+              {% for d in selected.decisions %}
+                <div class="dec-row">
+                  <div class="dec-head">
+                    <span>{{ d.agent }}</span>
+                    <span class="dec-time">{% if d.duration_s is not none %}{{ "%.2f"|format(d.duration_s) }}s{% endif %}</span>
+                  </div>
+                  <div class="dec-why">{{ d.why }}</div>
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="note-text">—</div>
+            {% endif %}
+          </div>
+        </div>
+      {% else %}
+        <div class="empty-note">Sélectionnez un run.</div>
+      {% endif %}
+    </aside>
+  </div>
+
+  <script>
+    const MLFLOW_URL = document.body.dataset.mlflowUrl || "http://localhost:5000";
+    const currentRunId = document.body.dataset.runId || "";
+
+    const ICONS = {
+      done: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+      running: '<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>',
+      waiting: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>',
+      error: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>',
+      idle: '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4"></circle></svg>'
+    };
+
+    function iconFor(state) {
+      if (state === "done") return ICONS.done;
+      if (state === "running") return ICONS.running;
+      if (state === "waiting") return ICONS.waiting;
+      if (state === "failed" || state === "rejected") return ICONS.error;
+      return ICONS.idle;
+    }
+
+    function edgeFor(state) {
+      if (state === "running") return "active";
+      if (state === "waiting") return "waiting";
+      if (state === "done") return "done";
+      if (state === "failed" || state === "rejected") return "error";
+      return "idle";
+    }
+
+    async function syncLive() {
+      try {
+        const listResp = await fetch("/api/runs");
+        if (listResp.ok) {
+          const listData = await listResp.json();
+          const runs = listData.runs || [];
+          // Si un nouveau run démarre en CLI/CI, bascule automatiquement dessus pour l'afficher en temps réel
+          if (runs.length > 0) {
+            const latest = runs[0];
+            const latestActive = ["running", "data_done", "training_done", "qa_done"].includes(latest.status);
+            if ((!currentRunId) || (latestActive && latest.run_id !== currentRunId)) {
+              window.location.href = "/runs/" + latest.run_id;
+              return;
+            }
+          }
+        }
+
+        if (!currentRunId) {
+          setTimeout(syncLive, 1200);
+          return;
+        }
+
+        const resp = await fetch("/api/runs/" + currentRunId);
+        if (!resp.ok) {
+          setTimeout(syncLive, 1500);
+          return;
+        }
+        const run = await resp.json();
+
+        const tag = document.getElementById("run-status-tag");
+        if (tag) {
+          tag.className = "status-tag tag-" + run.status;
+          tag.textContent = run.status;
+        }
+
+        (run.agent_statuses || []).forEach((st) => {
+          const node = document.getElementById("node-" + st.key);
+          const icon = document.getElementById("icon-" + st.key);
+          const pill = document.getElementById("pill-" + st.key);
+          const edge = document.getElementById("edge-" + st.key);
+          if (node) node.dataset.state = st.state;
+          if (icon) icon.innerHTML = iconFor(st.state);
+          if (edge) edge.dataset.edge = edgeFor(st.state);
+          if (pill) {
+            pill.textContent = ["running", "failed", "rejected", "waiting"].includes(st.state)
+              ? st.state
+              : (st.duration_s != null ? st.duration_s.toFixed(2) + "s" : st.state);
+          }
+        });
+
+        const appBox = document.getElementById("approval-box");
+        if (appBox) appBox.classList.toggle("is-hidden", !run.awaiting_approval);
+
+        const mList = document.getElementById("metrics-list");
+        if (mList && run.metrics) {
+          mList.innerHTML = Object.entries(run.metrics)
+            .map(([k, v]) => `<div class="kv-row"><span class="kv-k">${k}</span><span class="kv-v">${v}</span></div>`)
+            .join("");
+        }
+
+        const mlRow = document.getElementById("mlflow-row");
+        if (mlRow && run.mlflow_run_id) {
+          mlRow.classList.remove("is-hidden");
+          mlRow.innerHTML = `<span class="kv-k">MLflow</span><span class="kv-v"><a href="${MLFLOW_URL}" target="_blank" rel="noopener">${run.mlflow_run_id.slice(0, 12)} ↗</a></span>`;
+        }
+
+        const sBlock = document.getElementById("summary-block");
+        const sText = document.getElementById("summary-text");
+        if (sBlock && sText && run.qa_summary && run.qa_summary.summary) {
+          sBlock.classList.remove("is-hidden");
+          sText.textContent = run.qa_summary.summary;
+        }
+
+        const dList = document.getElementById("decisions-list");
+        if (dList && run.decisions && run.decisions.length) {
+          dList.innerHTML = run.decisions.map((d) => `
+            <div class="dec-row">
+              <div class="dec-head">
+                <span>${d.agent}</span>
+                <span class="dec-time">${d.duration_s != null ? d.duration_s.toFixed(2) + "s" : ""}</span>
+              </div>
+              <div class="dec-why">${d.why}</div>
+            </div>`).join("");
+        }
+
+        setTimeout(syncLive, run.is_active ? 350 : 1200);
+      } catch (_e) {
+        setTimeout(syncLive, 1500);
+      }
+    }
+
+    setTimeout(syncLive, 400);
+  </script>
+</body>
+</html>
