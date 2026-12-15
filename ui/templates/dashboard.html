@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MLOps Multi-Agents — Suivi &amp; Approbation</title>
+    <style>
+        :root {
+            --bg: #f4f6fb;
+            --surface: #ffffff;
+            --sidebar: #111827;
+            --sidebar-hover: #1f2937;
+            --text: #111827;
+            --muted: #6b7280;
+            --border: #e5e7eb;
+            --primary: #2563eb;
+            --green: #16a34a;
+            --green-bg: #dcfce7;
+            --amber: #d97706;
+            --amber-bg: #fef3c7;
+            --red: #dc2626;
+            --red-bg: #fee2e2;
+            --blue-bg: #dbeafe;
+            --gray-bg: #f3f4f6;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        header {
+            background: #0f172a;
+            color: #fff;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        header h1 {
+            font-size: 1.15rem;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+        }
+
+        header .sub {
+            font-size: 0.8rem;
+            color: #94a3b8;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .trigger-form {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        select,
+        input[type="text"] {
+            padding: 7px 10px;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            font-size: 0.875rem;
+        }
+
+        button,
+        .btn {
+            padding: 7px 13px;
+            border-radius: 6px;
+            border: none;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: #fff;
+        }
+
+        .btn-mlflow {
+            background: #334155;
+            color: #fff;
+        }
+
+        .btn-approve {
+            background: var(--green);
+            color: #fff;
+            padding: 10px 18px;
+            font-size: 0.92rem;
+        }
+
+        .btn-reject {
+            background: var(--red);
+            color: #fff;
+            padding: 10px 18px;
+            font-size: 0.92rem;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            min-height: calc(100vh - 62px);
+        }
+
+        aside {
+            background: var(--sidebar);
+            color: #f9fafb;
+            padding: 16px 12px;
+            border-right: 1px solid #1e293b;
+        }
+
+        aside h2 {
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #9ca3af;
+            margin: 4px 8px 12px;
+        }
+
+        .run-item {
+            display: block;
+            padding: 11px 12px;
+            border-radius: 8px;
+            color: #e5e7eb;
+            text-decoration: none;
+            margin-bottom: 6px;
+            border: 1px solid transparent;
+            transition: background 0.15s;
+        }
+
+        .run-item:hover {
+            background: var(--sidebar-hover);
+        }
+
+        .run-item.active {
+            background: #1e293b;
+            border-color: #3b82f6;
+        }
+
+        .run-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 4px;
+        }
+
+        .run-ds {
+            font-weight: 600;
+            font-size: 0.92rem;
+        }
+
+        .run-meta {
+            font-size: 0.75rem;
+            color: #9ca3af;
+            font-family: ui-monospace, monospace;
+        }
+
+        main {
+            padding: 22px 28px;
+            max-width: 1250px;
+        }
+
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+
+        .alert-ok {
+            background: var(--green-bg);
+            color: #14532d;
+            border: 1px solid #86efac;
+        }
+
+        .alert-err {
+            background: var(--red-bg);
+            color: #7f1d1d;
+            border: 1px solid #fca5a5;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+        }
+
+        .card h3 {
+            font-size: 0.96rem;
+            margin-bottom: 12px;
+            color: #1e293b;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.73rem;
+            font-weight: 700;
+        }
+
+        .b-awaiting_approval,
+        .b-waiting {
+            background: var(--amber-bg);
+            color: #92400e;
+        }
+
+        .b-approved,
+        .b-deployed,
+        .b-done {
+            background: var(--green-bg);
+            color: #166534;
+        }
+
+        .b-rejected_by_gate,
+        .b-rejected_by_human,
+        .b-failed,
+        .b-rejected {
+            background: var(--red-bg);
+            color: #991b1b;
+        }
+
+        .b-ready,
+        .b-running {
+            background: var(--blue-bg);
+            color: #1e40af;
+        }
+
+        .b-pending,
+        .b-skipped {
+            background: var(--gray-bg);
+            color: #4b5563;
+        }
+
+        .approval-banner {
+            background: #fffbeb;
+            border: 2px solid #f59e0b;
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-bottom: 18px;
+        }
+
+        .approval-banner h3 {
+            color: #92400e;
+            margin-bottom: 8px;
+        }
+
+        .approval-form {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-top: 12px;
+        }
+
+        .approval-form input[type="text"] {
+            flex: 1;
+            min-width: 240px;
+        }
+
+        .stepper {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 10px;
+        }
+
+        .step-box {
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 11px 12px;
+            background: #fafafa;
+        }
+
+        .step-title {
+            font-size: 0.82rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        .step-time {
+            font-size: 0.73rem;
+            color: var(--muted);
+            margin-top: 6px;
+            font-family: ui-monospace, monospace;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 18px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 10px;
+        }
+
+        .metric-tile {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 12px;
+        }
+
+        .metric-name {
+            font-size: 0.75rem;
+            color: var(--muted);
+            text-transform: uppercase;
+        }
+
+        .metric-val {
+            font-size: 1.15rem;
+            font-weight: 700;
+            font-family: ui-monospace, monospace;
+            margin-top: 2px;
+        }
+
+        .summary-box {
+            background: #eff6ff;
+            border-left: 4px solid var(--primary);
+            padding: 12px 14px;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            line-height: 1.45;
+            margin-bottom: 12px;
+        }
+
+        .kv {
+            font-size: 0.83rem;
+            color: #374151;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .kv code {
+            background: #f1f5f9;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+
+        th {
+            color: var(--muted);
+            font-weight: 600;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            background: #f9fafb;
+        }
+
+        .mono {
+            font-family: ui-monospace, monospace;
+            font-size: 0.8rem;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 48px 20px;
+            color: var(--muted);
+        }
+
+        @media (max-width: 960px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+
+            .stepper {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .grid-2 {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <div>
+            <h1>MLOps Multi-Agents — Console de Suivi &amp; Approbation</h1>
+            <div class="sub">Pipeline LangGraph · Quality Gate déclaratif · Contrôle humain avant mise en production
+            </div>
+        </div>
+        <div class="header-actions">
+            <form class="trigger-form" method="post" action="/runs/trigger">
+                {% if datasets %}
+                <select name="dataset" aria-label="Dataset">
+                    {% for ds in datasets %}
+                    <option value="{{ ds }}">{{ ds }}</option>
+                    {% endfor %}
+                </select>
+                {% else %}
+                <input type="text" name="dataset" placeholder="Nom du dataset (ex: adult)" required>
+                {% endif %}
+                <button type="submit" class="btn-primary">Lancer un run</button>
+            </form>
+            <a class="btn btn-mlflow" href="{{ mlflow_url }}" target="_blank" rel="noopener">Ouvrir MLflow ↗</a>
+        </div>
+    </header>
+
+    <div class="layout">
+        <aside>
+            <h2>Exécutions ({{ runs | length }})</h2>
+            {% if runs %}
+            {% for r in runs %}
+            <a class="run-item {% if selected and selected.run_id == r.run_id %}active{% endif %}"
+                href="/runs/{{ r.run_id }}">
+                <div class="run-top">
+                    <span class="run-ds">{{ r.dataset_name }}</span>
+                    <span class="badge b-{{ r.status }}">{{ r.status }}</span>
+                </div>
+                <div class="run-meta">id: {{ r.run_id }}</div>
+                {% if r.updated_at %}
+                <div class="run-meta">{{ r.updated_at[:19] }}</div>
+                {% endif %}
+            </a>
+            {% endfor %}
+            {% else %}
+            <div style="padding: 12px 8px; color: #9ca3af; font-size: 0.85rem;">
+                Aucune exécution enregistrée.
+            </div>
+            {% endif %}
+        </aside>
+
+        <main>
+            {% if flash %}
+            <div class="alert alert-ok">{{ flash }}</div>
+            {% endif %}
+            {% if error_msg %}
+            <div class="alert alert-err">{{ error_msg }}</div>
+            {% endif %}
+
+            {% if not selected %}
+            <div class="card empty">
+                <h3>Aucun run sélectionné</h3>
+                <p style="margin-top: 8px;">Lancez un pipeline ci-dessus ou via
+                    <code>python -m engine.run run &lt;dataset&gt;</code>.</p>
+            </div>
+            {% else %}
+            {% if selected.awaiting_approval %}
+            <div class="approval-banner">
+                <h3>Approbation humaine requise avant déploiement Kubernetes</h3>
+                <p style="font-size: 0.88rem; color: #78350f;">
+                    Le candidat <strong>{{ selected.run_id }}</strong> (dataset <strong>{{ selected.dataset_name
+                        }}</strong>)
+                    a passé le Quality Gate et attend votre validation.
+                </p>
+                <form class="approval-form" method="post" action="/runs/{{ selected.run_id }}/decide">
+                    <input type="text" name="comment" placeholder="Commentaire / motif de décision (optionnel)">
+                    <button type="submit" name="decision" value="approve" class="btn-approve">Approuver</button>
+                    <button type="submit" name="decision" value="reject" class="btn-reject">Rejeter</button>
+                </form>
+            </div>
+            {% endif %}
+
+            {% if selected.error %}
+            <div class="alert alert-err">Erreur pipeline : {{ selected.error }}</div>
+            {% endif %}
+
+            <div class="card">
+                <div
+                    style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                    <h3 style="margin:0;">
+                        Run <span class="mono">{{ selected.run_id }}</span> — Dataset <strong>{{ selected.dataset_name
+                            }}</strong>
+                    </h3>
+                    <span class="badge b-{{ selected.status }}">{{ selected.status }}</span>
+                </div>
+
+                {% if selected.qa_summary %}
+                <div class="summary-box">
+                    <strong>Synthèse QA ({{ selected.qa_summary.provider }}) :</strong>
+                    {{ selected.qa_summary.summary }}
+                </div>
+                {% endif %}
+
+                <div class="kv">
+                    {% if selected.mlflow_run_id %}
+                    <span>MLflow Run : <code>{{ selected.mlflow_run_id }}</code>
+                        (<a href="{{ mlflow_url }}" target="_blank" rel="noopener">voir dans MLflow ↗</a>)
+                    </span>
+                    {% endif %}
+                    {% if selected.dataset_hash %}
+                    <span>Dataset Hash : <code>{{ selected.dataset_hash[:23] }}…</code></span>
+                    {% endif %}
+                    {% if selected.model_uri %}
+                    <span>Modèle : <code>{{ selected.model_uri }}</code></span>
+                    {% endif %}
+                    {% if selected.approval_comment %}
+                    <span>Commentaire humain : <strong>{{ selected.approval_comment }}</strong></span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Statut de chaque agent</h3>
+                <div class="stepper">
+                    {% for st in stages %}
+                    <div class="step-box">
+                        <div class="step-title">{{ st.label }}</div>
+                        <span class="badge b-{{ st.state }}">{{ st.state }}</span>
+                        {% if st.duration_s is not none %}
+                        <div class="step-time">{{ "%.3f"|format(st.duration_s) }} s</div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <h3>Métriques du modèle &amp; Indicateurs QA</h3>
+                    {% if selected.metrics %}
+                    <div class="metrics-grid">
+                        {% for k, v in selected.metrics.items() %}
+                        <div class="metric-tile">
+                            <div class="metric-name">{{ k }}</div>
+                            <div class="metric-val">{{ v }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p style="color: var(--muted); font-size: 0.85rem;">Aucune métrique disponible.</p>
+                    {% endif %}
+
+                    {% if selected.qa_report %}
+                    <div style="margin-top: 14px; font-size: 0.84rem; color: #334155;">
+                        <div><strong>Non-régression :</strong>
+                            {% if selected.qa_report.non_regression.has_baseline %}
+                            delta relatif = <code>{{ selected.qa_report.non_regression.delta_relative }}</code>
+                            {% else %}
+                            première baseline (aucun modèle antérieur en production)
+                            {% endif %}
+                        </div>
+                        {% if not selected.qa_report.robustness.skipped %}
+                        <div><strong>Robustesse (bruit) :</strong> perte relative =
+                            <code>{{ selected.qa_report.robustness.drop_relative }}</code></div>
+                        {% endif %}
+                        {% if not selected.qa_report.fairness.skipped %}
+                        <div><strong>Équité (Fairlearn) :</strong> écart max =
+                            <code>{{ selected.qa_report.fairness.gap }}</code></div>
+                        {% endif %}
+                        {% if not selected.qa_report.drift.skipped %}
+                        <div><strong>Dérive (Evidently) :</strong> part dérivée =
+                            <code>{{ selected.qa_report.drift.drift_share }}</code></div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+
+                <div class="card">
+                    <h3>Contrôles du Quality Gate</h3>
+                    {% if selected.gate_decision and selected.gate_decision.checks %}
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Règle</th>
+                                <th>Détail</th>
+                                <th>Verdict</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for chk in selected.gate_decision.checks %}
+                            <tr>
+                                <td class="mono">{{ chk.name }}</td>
+                                <td>{{ chk.detail }}</td>
+                                <td>
+                                    {% if chk.passed %}
+                                    <span class="badge b-done">OK</span>
+                                    {% else %}
+                                    <span class="badge b-failed">KO</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <p style="color: var(--muted); font-size: 0.85rem;">Quality Gate non évalué sur ce run.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Journal des décisions prises ({{ selected.decisions | length }})</h3>
+                {% if selected.decisions %}
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Agent</th>
+                            <th>Action</th>
+                            <th>Justification</th>
+                            <th>Durée</th>
+                            <th>Horodatage (UTC)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for d in selected.decisions %}
+                        <tr>
+                            <td><strong>{{ d.agent }}</strong></td>
+                            <td class="mono">{{ d.action }}</td>
+                            <td>{{ d.why }}</td>
+                            <td class="mono">{% if d.duration_s is not none %}{{ "%.3f"|format(d.duration_s) }} s{% else
+                                %}—{% endif %}</td>
+                            <td class="mono">{{ d.ts[:19] if d.ts else "—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p style="color: var(--muted); font-size: 0.85rem;">Aucune décision enregistrée.</p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </main>
+    </div>
+</body>
+
+</html>
