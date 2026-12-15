@@ -1,0 +1,186 @@
+name: MLOps Multi-Agents Pipeline
+
+"on":
+  push:
+    branches: [main, "feature/**", "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: "Nom du dataset dans MinIO raw/ (ex: california-housing, adult, titanic)"
+        required: true
+        default: "california-housing"
+        type: string
+      run_release:
+        description: "Déclencher aussi le job Release (après approbation de l'environnement production)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Qualité du code : Lint + Tests unitaires (AUCUN secret injecté)
+  # ---------------------------------------------------------------------------
+  quality:
+    name: Lint & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          grep -v "^langgraph-checkpoint-sqlite==" requirements.txt > /tmp/requirements-ci.txt
+          python -m pip install -r /tmp/requirements-ci.txt
+          python -m pip install aiosqlite sqlite-vec ruff
+          python -m pip install --no-deps langgraph-checkpoint-sqlite==3.0.1
+
+      - name: Lint Python code & validate dataset contracts
+        run: |
+          ruff check --select E9,F63,F7,F82 .
+          ruff check --select F401,F841 engine scripts
+          for contract in contracts/*.yaml; do
+            if [ "$(basename "$contract")" != "gate.yaml" ]; then
+              python -m scripts.validate_contract "$contract"
+            fi
+          done
+
+      - name: Run unit tests (offline)
+        run: pytest -m "not integration" -q
+
+  # ---------------------------------------------------------------------------
+  # 2. Orchestration Multi-Agents : Data -> Training -> QA -> Quality Gate
+  #    Secrets limités à Data, Training et QA (aucun secret Root, Release ou K8s)
+  # ---------------------------------------------------------------------------
+  run-pipeline:
+    name: Run MLOps Agents (${{ inputs.dataset }})
+    needs: [quality]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    outputs:
+      run_id: ${{ steps.exec.outputs.run_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          grep -v "^langgraph-checkpoint-sqlite==" requirements.txt > /tmp/requirements-ci.txt
+          python -m pip install -r /tmp/requirements-ci.txt
+          python -m pip install aiosqlite sqlite-vec
+          python -m pip install --no-deps langgraph-checkpoint-sqlite==3.0.1
+
+      - name: Execute multi-agent pipeline up to Quality Gate
+        id: exec
+        env:
+          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          AGENT_DATA_USER: ${{ secrets.AGENT_DATA_USER }}
+          AGENT_DATA_PASSWORD: ${{ secrets.AGENT_DATA_PASSWORD }}
+          AGENT_TRAINING_USER: ${{ secrets.AGENT_TRAINING_USER }}
+          AGENT_TRAINING_PASSWORD: ${{ secrets.AGENT_TRAINING_PASSWORD }}
+          AGENT_QA_USER: ${{ secrets.AGENT_QA_USER }}
+          AGENT_QA_PASSWORD: ${{ secrets.AGENT_QA_PASSWORD }}
+          LLM_PROVIDER: ${{ secrets.GROQ_API_KEY != '' && 'groq' || 'none' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
+          CHECKPOINT_DB_PATH: logs/checkpoints.db
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          DATASET_NAME: ${{ inputs.dataset }}
+        run: |
+          if [ -z "${MINIO_ENDPOINT}" ]; then
+            echo "::error::Secret MINIO_ENDPOINT non configuré dans l'environnement GitHub 'staging'."
+            exit 1
+          fi
+          RUN_ID="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "run_id=${RUN_ID}" >> "${GITHUB_OUTPUT}"
+          EXTRA_ARGS=""
+          if [ "${QUALITY_RESULT}" != "success" ]; then
+            EXTRA_ARGS="--tests-failed"
+          fi
+          python -m engine.run run "${DATASET_NAME}" --run-id "${RUN_ID}" ${EXTRA_ARGS}
+
+      - name: Archive SQLite checkpoint state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-checkpoint-${{ github.run_id }}
+          path: logs/checkpoints.db
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # 3. Release Production : isolé derrière l'approbation de l'environnement
+  #    'production', seul détenteur de AGENT_RELEASE_* et RELEASE_KUBECONFIG_B64
+  # ---------------------------------------------------------------------------
+  release-production:
+    name: Release to Kubernetes (${{ inputs.dataset }})
+    needs: [quality, run-pipeline]
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_release == true && needs.quality.result == 'success' && needs.run-pipeline.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          grep -v "^langgraph-checkpoint-sqlite==" requirements.txt > /tmp/requirements-ci.txt
+          python -m pip install -r /tmp/requirements-ci.txt
+          python -m pip install aiosqlite sqlite-vec
+          python -m pip install --no-deps langgraph-checkpoint-sqlite==3.0.1
+
+      - name: Provision restricted Release kubeconfig
+        env:
+          RELEASE_KUBECONFIG_B64: ${{ secrets.RELEASE_KUBECONFIG_B64 }}
+        run: |
+          if [ -z "${RELEASE_KUBECONFIG_B64}" ]; then
+            echo "::error::Secret RELEASE_KUBECONFIG_B64 absent de l'environnement 'production'."
+            exit 1
+          fi
+          mkdir -p logs
+          printf "%s" "${RELEASE_KUBECONFIG_B64}" | base64 -d > logs/release.kubeconfig
+          chmod 600 logs/release.kubeconfig
+
+      - name: Promote model & deploy to Kubernetes
+        env:
+          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
+          AGENT_RELEASE_USER: ${{ secrets.AGENT_RELEASE_USER }}
+          AGENT_RELEASE_PASSWORD: ${{ secrets.AGENT_RELEASE_PASSWORD }}
+          SERVING_IMAGE_REPO: ${{ secrets.SERVING_IMAGE_REPO }}
+          K8S_SERVING_NAMESPACE: ${{ secrets.K8S_SERVING_NAMESPACE || 'mlops-serving' }}
+          K8S_MINIO_ENDPOINT: ${{ secrets.K8S_MINIO_ENDPOINT }}
+          RELEASE_KUBECONFIG: logs/release.kubeconfig
+          DATASET_NAME: ${{ inputs.dataset }}
+          RUN_ID: ${{ needs.run-pipeline.outputs.run_id }}
+        run: |
+          python -c "import os; from engine.agents import release; print(release.run(os.environ['DATASET_NAME'], os.environ['RUN_ID'], approval=True))"
+
+      - name: Shred temporary kubeconfig
+        if: always()
+        run: rm -f logs/release.kubeconfig
