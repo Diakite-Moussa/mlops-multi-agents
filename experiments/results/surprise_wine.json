@@ -1,0 +1,191 @@
+{
+  "run_id": "d4695a8dcaf9",
+  "dataset_name": "wine",
+  "dataset_hash": "sha256:cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204",
+  "mlflow_run_id": "ff99e41b7b8b4291abf5615f98d05f42",
+  "model_uri": "s3://models/wine/candidates/d4695a8dcaf9/model.joblib",
+  "qa_report_uri": "s3://reports/wine/d4695a8dcaf9/qa_report.json",
+  "metrics": {
+    "accuracy": 1.0,
+    "f1": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "roc_auc": 1.0
+  },
+  "qa_report": {
+    "dataset_name": "wine",
+    "dataset_hash": "sha256:cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204",
+    "run_id": "d4695a8dcaf9",
+    "model_uri": "s3://models/wine/candidates/d4695a8dcaf9/model.joblib",
+    "production_model_uri": null,
+    "evaluated_at": "2026-12-15T15:32:53.355916+00:00",
+    "primary_metric": "f1",
+    "metrics": {
+      "accuracy": 1.0,
+      "f1": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "roc_auc": 1.0
+    },
+    "non_regression": {
+      "has_baseline": false,
+      "metric": "f1",
+      "candidate_value": 1.0,
+      "note": "aucun modèle en production : le candidat devient la baseline"
+    },
+    "robustness": {
+      "skipped": false,
+      "metric": "f1",
+      "noise_level": 0.1,
+      "repeats": 5,
+      "clean_value": 1.0,
+      "noisy_mean": 0.983182,
+      "noisy_std": 0.013732,
+      "drop_relative": 0.016818
+    },
+    "drift": {
+      "skipped": true,
+      "reason": "aucun jeu de référence pour mesurer la dérive"
+    },
+    "fairness": {
+      "skipped": true,
+      "reason": "aucun attribut sensible dans le contrat"
+    }
+  },
+  "gate_decision": {
+    "passed": true,
+    "requires_human_approval": true,
+    "thresholds": {
+      "min_primary_metric_delta": -0.02,
+      "min_primary_metric": null,
+      "max_fairness_gap": 0.1,
+      "max_robustness_drop": 0.05,
+      "tests_must_pass": true,
+      "require_human_approval": true
+    },
+    "checks": [
+      {
+        "name": "tests_must_pass",
+        "passed": true,
+        "value": true,
+        "threshold": true,
+        "detail": "tests réussis"
+      },
+      {
+        "name": "non_regression",
+        "passed": true,
+        "value": 1.0,
+        "threshold": null,
+        "detail": "aucun modèle en production : candidat retenu comme baseline"
+      },
+      {
+        "name": "robustness",
+        "passed": true,
+        "value": 0.016818,
+        "threshold": 0.05,
+        "detail": "drop_relative=0.016818 (seuil <= 0.05)"
+      }
+    ],
+    "reasons": []
+  },
+  "qa_summary": {
+    "summary": "Le modèle sur le jeu wine atteint 1.0 pour accuracy, f1, precision, recall et roc_auc, et la robustesse montre un drop relatif de 0.016818, bien en dessous du seuil de 0.05. Aucun modèle en production n’existe, donc le candidat devient la baseline et tous les tests (tests_must_pass, non_regression, robustness) sont passés. Le Quality Gate a passé avec succès, nécessite une approbation humaine et respecte les seuils de robustesse, de delta de métrique et de tests.",
+    "provider": "groq",
+    "model": "openai/gpt-oss-20b",
+    "fallback": false,
+    "duration_s": 1.176738,
+    "usage": {
+      "calls": 1,
+      "prompt_tokens": 711,
+      "completion_tokens": 429,
+      "total_tokens": 1140
+    }
+  },
+  "approval": true,
+  "approval_comment": "Validation dataset surprise multi-classe S9",
+  "decisions": [
+    {
+      "agent": "data",
+      "ts": "2026-12-15T15:32:49.543475+00:00",
+      "action": "create_dataset",
+      "why": "178 lignes brutes -> 178 après nettoyage",
+      "inputs": {
+        "raw_uri": "s3://raw/wine/wine.csv"
+      },
+      "outputs": {
+        "dataset_uri": "s3://datasets/wine/cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204/clean.csv",
+        "dataset_hash": "sha256:cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204",
+        "quality_summary": {
+          "duplicates_removed": 0,
+          "rows_dropped": 0,
+          "max_missing_pct": 0.0,
+          "outlier_columns": 7
+        }
+      },
+      "duration_s": 0.191795
+    },
+    {
+      "agent": "training",
+      "ts": "2026-12-15T15:32:53.286391+00:00",
+      "action": "train_candidate",
+      "why": "f1=1.0 sur 36 lignes de test",
+      "inputs": {
+        "dataset_uri": "s3://datasets/wine/cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204/clean.csv",
+        "dataset_hash": "sha256:cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204",
+        "seed": 42
+      },
+      "outputs": {
+        "model_uri": "s3://models/wine/candidates/d4695a8dcaf9/model.joblib",
+        "mlflow_run_id": "ff99e41b7b8b4291abf5615f98d05f42"
+      },
+      "duration_s": 3.741511
+    },
+    {
+      "agent": "qa",
+      "ts": "2026-12-15T15:32:53.515543+00:00",
+      "action": "evaluate_candidate",
+      "why": "f1=1.0 (baseline), robustness_drop=0.016818",
+      "inputs": {
+        "model_uri": "s3://models/wine/candidates/d4695a8dcaf9/model.joblib",
+        "dataset_hash": "sha256:cd80158fad3d1e203d61dae42242620b02dd5f918e637b5f08381e39e7cf5204",
+        "production_model_uri": null
+      },
+      "outputs": {
+        "qa_report_uri": "s3://reports/wine/d4695a8dcaf9/qa_report.json"
+      },
+      "duration_s": 0.226256
+    },
+    {
+      "agent": "quality_gate",
+      "ts": "2026-12-15T15:32:54.727553+00:00",
+      "action": "evaluate_gate",
+      "why": "gate validé : approbation humaine requise",
+      "inputs": {
+        "qa_report_uri": "s3://reports/wine/d4695a8dcaf9/qa_report.json"
+      },
+      "outputs": {
+        "passed": true,
+        "llm_fallback": false,
+        "llm_summary": "Le modèle sur le jeu wine atteint 1.0 pour accuracy, f1, precision, recall et roc_auc, et la robustesse montre un drop relatif de 0.016818, bien en dessous du seuil de 0.05. Aucun modèle en production n’existe, donc le candidat devient la baseline et tous les tests (tests_must_pass, non_regression, robustness) sont passés. Le Quality Gate a passé avec succès, nécessite une approbation humaine et respecte les seuils de robustesse, de delta de métrique et de tests.",
+        "llm_duration_s": 1.176738
+      },
+      "duration_s": 1.209977
+    },
+    {
+      "agent": "human",
+      "ts": "2026-12-15T15:35:04.796360+00:00",
+      "action": "approve",
+      "why": "approuvé par l'humain (Validation dataset surprise multi-classe S9)",
+      "inputs": {
+        "run_id": "d4695a8dcaf9"
+      },
+      "outputs": {
+        "approval": true
+      },
+      "duration_s": null
+    }
+  ],
+  "status": "approved",
+  "updated_at": "2026-12-15T15:35:04.797576+00:00",
+  "awaiting_approval": false
+}

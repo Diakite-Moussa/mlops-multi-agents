@@ -1,0 +1,9 @@
+dataset:
+  name: wine
+  file: wine.csv
+  target: target
+  task: classification
+  id_columns: []
+  sensitive_features: []
+  metric_primary: f1
+  gate_overrides: {}
